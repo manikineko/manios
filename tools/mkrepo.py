@@ -383,9 +383,10 @@ def main():
             else:
                 pkgs.append(build(r, args.downloads, out, db, rs["origin_base"]))
         for g, members in rs.get("groups", {}).items():
-            if g in groups:
-                sys.exit(f"group {g} is in two recipe files")
-            groups[g] = members
+            # A group may be spread over several recipe files (a private
+            # recipe can add its own packages to one).
+            groups.setdefault(g, [])
+            groups[g] += [m for m in members if m not in groups[g]]
     pkgs.sort(key=lambda p: p["name"])
     names = {p["name"] for p in pkgs}
     if len(names) != len(pkgs):
