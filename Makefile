@@ -96,6 +96,7 @@ LIBUI := $(BUILD)/desktop/libui/libui.a
 LIBUI_OBJECTS := $(patsubst %.c,$(BUILD)/%.o,$(wildcard desktop/libui/*.c))
 USER_LIBS := $(LIBUI) $(LIBWIN) $(LIBGFX) $(LIBC)
 MANIDE_OBJECTS := $(patsubst %.c,$(BUILD)/%.o,$(wildcard desktop/manide/*.c))
+MANIDESK_OBJECTS := $(patsubst %.c,$(BUILD)/%.o,$(wildcard desktop/manidesk/*.c))
 # ManiDOS (docs/dos.md): one program from userland/dos/, and its
 # AUTOEXEC.BAT at the root of the boot disk (A:, /boot).
 DOS_OBJECTS := $(patsubst %.c,$(BUILD)/%.o,$(wildcard userland/dos/*.c))
@@ -227,6 +228,15 @@ $(LIBUI): $(LIBUI_OBJECTS)
 
 $(BUILD)/desktop/manide/manide.elf: $(MANIDE_OBJECTS) $(CRT0) $(USER_LIBS) userland/user.ld
 	$(CC) $(USER_LDFLAGS) -o $@ $(CRT0) $(MANIDE_OBJECTS) $(USER_LIBS)
+
+$(BUILD)/desktop/manidesk/manidesk.elf: $(MANIDESK_OBJECTS) $(CRT0) $(USER_LIBS) userland/user.ld
+	$(CC) $(USER_LDFLAGS) -o $@ $(CRT0) $(MANIDESK_OBJECTS) $(USER_LIBS)
+
+$(BUILD)/desktop/manidesk/manidesk: $(BUILD)/desktop/manidesk/manidesk.elf
+	@mkdir -p $(dir $@)
+	$(STRIP) -o $@ $<
+
+manidesk: $(BUILD)/desktop/manidesk/manidesk
 
 $(BUILD)/desktop/apps/%.elf: $(BUILD)/desktop/apps/%.o $(CRT0) $(USER_LIBS) userland/user.ld
 	$(CC) $(USER_LDFLAGS) -o $@ $(CRT0) $< $(USER_LIBS)

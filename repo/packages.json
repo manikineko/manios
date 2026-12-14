@@ -474,9 +474,28 @@
         "share/netsurf/user.css": "build/bootfs/share/netsurf/user.css",
         "share/netsurf/Messages": "build/bootfs/share/netsurf/Messages"
       }
+    },
+    {
+      "name": "manidesk",
+      "kind": "native",
+      "title": "ManiDesk: classic floating desktop environment",
+      "summary": "Alternative floating window desktop for ManiOS with draggable and resizable overlapping windows, Minimize/Maximize/Close chrome, bottom Aero taskbar, two-column Start menu, desktop icons, and full /dev/wsys compatibility for all ManiOS apps.",
+      "license": "BSD-2-Clause",
+      "minos": "0.32.0",
+      "requires": [
+        "manide"
+      ],
+      "status": "Tested on ManiOS 0.32.0 in QEMU: floating windows, drag/resize, maximize/minimize, taskbar, Start menu, desktop icons, and running native apps (term, calc, files)",
+      "files": {
+        "bin/manidesk": "build/desktop/manidesk/manidesk"
+      }
     }
   ],
   "groups": {
+    "de": [
+      "manide",
+      "manidesk"
+    ],
     "browsers": [
       "browser",
       "netsurf"
