@@ -1,9 +1,10 @@
 # ManiOS
 
-Current development version: **0.32.0** -- graphical TLS 1.3 web browsers
-(**NetSurf 3.11** and **BabraiBrowser**), Aero Glass ManiDE with wallpapers
-and Settings, and `pkg install @browsers` in the signed package repository
-([notes](docs/releases/0.32.0.md)).
+Current development version: **0.32.0** -- **ManiDE Aero Glass makeover**
+(glossy translucent chrome, wallpapers, anti-aliased Noto Sans fonts, tabbed
+Settings control panel, lock screen, window folding, and system sounds) plus
+graphical TLS 1.3 web browsers (**NetSurf 3.11** and **BabraiBrowser**, also
+in `pkg install @browsers`) ([notes](docs/releases/0.32.0.md)).
 Previous release: [0.31.0](docs/releases/0.31.0.md) -- TCP servers (`sshd`,
 `httpd`, `telnetd`, `ircd`, `ftpd`), `/dev/random`, background jobs, and
 `kill` ([guide](docs/servers.md)).
@@ -147,14 +148,19 @@ Enter.
 
 ![BabraiBrowser running inside ManiDE](docs/desktop/babraibrowser.png)
 
-`manide` starts **ManiDE**, the ManiOS desktop (800x600; `manide 1024
-768`): a tiling window manager whose panes share the screen, nine
-workspaces, and a status bar with the host, kernel, uptime, CPU, memory,
-network and time. It opens `fetch`, a welcome, `top` and a terminal.
-Keys: Alt+Enter a terminal, Alt+d run a program (Tab completes), Alt+1–9
-workspaces (Alt+Shift+1–9 moves a window), Alt+j/k focus, Alt+Space the
+`manide` starts **ManiDE**, the ManiOS desktop (800x600 default; live
+switchable from `640x480` up to `1280x720` in Settings): an **Aero Glass**
+tiling desktop with glossy translucent titlebars, built-in wallpapers (Cyan
+Cat, Green Hill, Solid Dark), 5 live glass accent colors, anti-aliased Noto
+Sans UI fonts, a tabbed Settings control panel, password-protected lock screen
+(`Alt+L`), window folding (`Alt+f`), system sounds, nine workspaces, and a
+status bar with the host, kernel, uptime, CPU, memory, network and time. It
+opens `fetch`, a welcome, `top` and a terminal, and launches **NetSurf 3.11**
+and **BabraiBrowser** directly from the F1 menu. Keys: Alt+Enter a terminal,
+Alt+d run a program (Tab completes), Alt+1–9 workspaces (Alt+Shift+1–9 moves
+a window), Alt+j/k focus, Alt+f fold/unfold, Alt+L lock screen, Alt+Space the
 layout (grid, tall, mono), Alt+q close, Alt+Shift+Q exit, F1 the menu;
-the mouse focuses and closes panes and picks workspaces. The window
+the mouse focuses, folds and closes panes and picks workspaces. The window
 system is a file server: in a terminal, `ls /dev/wsys` lists the
 windows, and `cat /dev/wsys/4/ctl` describes one
 ([design](docs/desktop/DESIGN.md)). `desktop` still works, as another
