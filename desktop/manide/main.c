@@ -29,6 +29,8 @@ struct desktop D;
 
 const struct menu_item MENU[] = {
 	{ "Terminal", "term" },
+	{ "NetSurf", "netsurf" },
+	{ "BabraiBrowser", "browser" },
 	{ "System info", "term fetch" },
 	{ "Processes", "term top" },
 	{ "ManiDOS", "term dos" },
@@ -39,6 +41,8 @@ const struct menu_item MENU[] = {
 	{ "Clock", "clock" },
 	{ "About ManiOS", "about" },
 	{ NULL, NULL },
+	{ "Settings", "!settings" },
+	{ "Lock screen", "!lock" },
 	{ "Exit ManiDE", NULL },
 };
 const int MENU_COUNT = sizeof(MENU) / sizeof(MENU[0]);
@@ -73,6 +77,7 @@ static int start(const char *command)
 	int pid = spawn(path, argv);
 	if (pid < 0) {
 		say("%s: %s", path, strerror(errno));
+		play_sound("error.wav");
 		return -1;
 	}
 	char words[128] = "";
@@ -89,6 +94,78 @@ static int start(const char *command)
 void launch(const char *command)
 {
 	start(command);
+}
+
+int resize_display(int width, int height)
+{
+	if (width == D.width && height == D.height) {
+		return 0;
+	}
+	if (width < 640 || height < 480) {
+		return -1;
+	}
+	struct gfx_canvas *nb = gfx_canvas_new(width, height);
+	if (!nb) {
+		return -1;
+	}
+	if (gfx_screen_resize(&D.screen, width, height) < 0) {
+		gfx_canvas_free(nb);
+		return -1;
+	}
+	/* If the driver returned a slightly different size, match it. */
+	if (D.screen.width != width || D.screen.height != height) {
+		struct gfx_canvas *exact = gfx_canvas_new(D.screen.width, D.screen.height);
+		gfx_canvas_free(nb);
+		if (!exact) {
+			return -1;
+		}
+		nb = exact;
+	}
+	gfx_canvas_free(D.back);
+	D.back = nb;
+	D.width = D.screen.width;
+	D.height = D.screen.height;
+	if (D.px >= D.width) {
+		D.px = D.width - 1;
+	}
+	if (D.py >= D.height) {
+		D.py = D.height - 1;
+	}
+	set_wallpaper_choice(D.wp_choice);
+	retile();
+	damage_all();
+	say("display %dx%d", D.width, D.height);
+	return 0;
+}
+
+/* Plays a ManiDE sound file (/boot/share/manide/<name> or package share)
+ * via /bin/play when /dev/audio is present. Returns the child pid, or -1. */
+int play_sound(const char *name)
+{
+	if (!D.has_audio || !D.sound_enabled) {
+		return -1;
+	}
+
+	char path[128];
+	snprintf(path, sizeof(path), "/boot/share/manide/%s", name);
+	int fd = open(path, OREAD);
+	if (fd < 0) {
+		DIR *d = opendir("/n");
+		struct dirent *e;
+		while (fd < 0 && d && (e = readdir(d))) {
+			snprintf(path, sizeof(path), "/n/%s/manios/pkg/share/manide/%s", e->d_name, name);
+			fd = open(path, OREAD);
+		}
+		if (d) {
+			closedir(d);
+		}
+	}
+	if (fd < 0) {
+		return -1;
+	}
+	close(fd);
+	char *argv[] = { "play", path, NULL };
+	return spawn("/bin/play", argv);
 }
 
 static int session_pid; /* the session program being waited for */
@@ -173,7 +250,11 @@ static void step(int timeout_ms)
 		}
 	}
 	if (bar_update()) {
-		damage_bar();
+		if (D.locked) {
+			damage_all();
+		} else {
+			damage_bar();
+		}
 	}
 	reap_children();
 	compose();
@@ -342,25 +423,52 @@ int main(int argc, char **argv)
 		return mount_helper();
 	}
 	int width = 800, height = 600, arg = 1;
+	bool explicit_size = false;
 	default_size(&width, &height);
 	const char *session = SESSION;
-	if (arg < argc && !strcmp(argv[arg], "-n")) {
-		session = NULL;
-		arg++;
-	} else if (arg + 1 < argc && !strcmp(argv[arg], "-s")) {
-		session = argv[arg + 1];
-		arg += 2;
+	const char *wallpaper = NULL;
+	while (arg < argc && argv[arg][0] == '-') {
+		if (!strcmp(argv[arg], "-n")) {
+			session = NULL;
+			arg++;
+		} else if (!strcmp(argv[arg], "-s") && arg + 1 < argc) {
+			session = argv[arg + 1];
+			arg += 2;
+		} else if (!strcmp(argv[arg], "-w") && arg + 1 < argc) {
+			wallpaper = argv[arg + 1];
+			arg += 2;
+		} else {
+			fprintf(stderr, "usage: manide [-n | -s SESSION] [-w WALLPAPER] [WIDTH HEIGHT]\n");
+			return 2;
+		}
 	}
 	if (argc - arg == 2) {
 		width = atoi(argv[arg]);
 		height = atoi(argv[arg + 1]);
+		explicit_size = true;
 	} else if (argc != arg) {
-		fprintf(stderr, "usage: manide [-n | -s SESSION] [WIDTH HEIGHT]\n");
+		fprintf(stderr, "usage: manide [-n | -s SESSION] [-w WALLPAPER] [WIDTH HEIGHT]\n");
 		return 2;
+	}
+	for (int i = 0; i < WORKSPACES; i++) {
+		D.wss[i] = (struct workspace){ LAYOUT_GRID, 55, NULL };
+	}
+	config_load();
+	if (!explicit_size && D.cfg_width >= 640 && D.cfg_height >= 480) {
+		width = D.cfg_width;
+		height = D.cfg_height;
 	}
 	if (width < 640 || height < 480) {
 		fprintf(stderr, "manide: the screen must be at least 640x480\n");
 		return 2;
+	}
+
+	/* Probe /dev/audio before mounting /dev/wsys on /dev (after), so a
+	 * missing audio device never falls through to our own unserved pipe. */
+	int afd = open("/dev/audio", OWRITE);
+	if (afd >= 0) {
+		D.has_audio = true;
+		close(afd);
 	}
 
 	/* Our own namespace: /dev/wsys is for us and what we start. */
@@ -393,15 +501,21 @@ int main(int argc, char **argv)
 		fprintf(stderr, "manide: out of memory, or no keyboard\n");
 		return 1;
 	}
+	if (wallpaper) {
+		D.wallpaper = wallpaper_load(wallpaper, D.width, D.height);
+	} else {
+		set_wallpaper_choice(D.wp_choice);
+	}
+	if (D.lock_on_start) {
+		lock_open();
+	}
 	D.px = D.width / 2;
 	D.py = D.height / 2;
 	D.next_id = 1;
-	for (int i = 0; i < WORKSPACES; i++) {
-		D.wss[i] = (struct workspace){ LAYOUT_GRID, 55, NULL };
-	}
 	bar_init();
 	damage_all();
 	compose();
+	play_sound("startup.wav");
 	say("%dx%d, serving /dev/wsys; Alt+Enter: terminal, F1: menu%s", D.width, D.height,
 	    D.mouse < 0 ? " (no mouse)" : "");
 	if (session) {
@@ -420,11 +534,13 @@ int main(int argc, char **argv)
 		window_destroy(D.order[D.count - 1]);
 	}
 	compose();
-	uint32_t deadline = uptime_ms() + SHUTDOWN_MS;
+	int snd_pid = play_sound("shutdown.wav");
+	uint32_t deadline = uptime_ms() + (snd_pid > 0 ? 6000 : SHUTDOWN_MS);
 	while (reap_children() >= 0 && uptime_ms() < deadline) {
 		step(50);
 	}
 	gfx_screen_close(&D.screen);
+	gfx_canvas_free(D.wallpaper);
 	close(D.kbd);
 	if (D.mouse >= 0) {
 		close(D.mouse);

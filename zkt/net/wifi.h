@@ -1,0 +1,33 @@
+/* /dev/wifi: kernel wireless management interface and driver hook. */
+#ifndef ZKT_NET_WIFI_H
+#define ZKT_NET_WIFI_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define WIFI_SSID_MAX 32
+#define WIFI_PASS_MAX 64
+#define WIFI_MAX_NETS 8
+
+struct wifi_bss {
+	char ssid[WIFI_SSID_MAX + 1];
+	bool secure;      /* true = WPA2-PSK, false = Open */
+	uint8_t signal;   /* 0..100% */
+	uint8_t channel;  /* 802.11 channel */
+};
+
+struct wifi_driver {
+	const char *name;
+	int (*scan)(struct wifi_bss *out, int max_nets);
+	int (*connect)(const char *ssid, const char *pass);
+	void (*disconnect)(void);
+};
+
+/* Registers a real 802.11 hardware driver; overrides the virtual fallback. */
+void wifi_register_driver(const struct wifi_driver *drv);
+
+/* Probes PCI for wireless NICs and registers /dev/wifi. Called by net_init(). */
+void wifi_init(void);
+
+#endif

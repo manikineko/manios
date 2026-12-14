@@ -22,6 +22,7 @@
  * sequences a terminal sends -- until it prints ESC [ ? 7727 l (libc's
  * con_raw() does both, and /dev/consctl on the console). The window closes when the shell exits, or when
  * ManiDE asks (Alt+q). */
+#include <dirent.h>
 #include <errno.h>
 #include <manios.h>
 #include <stdio.h>
@@ -397,6 +398,44 @@ static bool escape(unsigned char ch)
 	return true;
 }
 
+static uint32_t last_bell_ms;
+
+static void bell(void)
+{
+	uint32_t now = uptime_ms();
+	if (last_bell_ms && now - last_bell_ms < 500) {
+		return;
+	}
+	int afd = open("/dev/audio", OWRITE);
+	if (afd < 0) {
+		return;
+	}
+	close(afd);
+	char path[128] = "/boot/share/manide/notify.wav";
+	int fd = open(path, OREAD);
+	if (fd < 0) {
+		DIR *d = opendir("/n");
+		struct dirent *e;
+		while (fd < 0 && d && (e = readdir(d))) {
+			snprintf(path, sizeof(path), "/n/%s/manios/pkg/share/manide/notify.wav", e->d_name);
+			fd = open(path, OREAD);
+		}
+		if (d) {
+			closedir(d);
+		}
+	}
+	if (fd < 0) {
+		return;
+	}
+	close(fd);
+	int st;
+	while (reap(&st) > 0) {
+	}
+	last_bell_ms = now;
+	char *argv[] = { "play", path, NULL };
+	spawn("/bin/play", argv);
+}
+
 /* Shows one byte of output. */
 static void put(unsigned char ch)
 {
@@ -405,7 +444,9 @@ static void put(unsigned char ch)
 		return;
 	}
 	dirty(row);
-	if (ch == '\n') {
+	if (ch == '\a') {
+		bell();
+	} else if (ch == '\n') {
 		newline();
 	} else if (ch == '\r') {
 		col = 0;

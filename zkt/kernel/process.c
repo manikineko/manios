@@ -16,7 +16,7 @@
 #include "vmm.h"
 #include "zkt_abi.h"
 
-#define EXEC_SIZE_MAX (1024 * 1024)
+#define EXEC_SIZE_MAX (4 * 1024 * 1024)
 
 struct process {
 	uint32_t pid;

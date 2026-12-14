@@ -2,12 +2,11 @@
  * play -t FREQUENCY MILLISECONDS... -- plays sine tones (0 is a rest).
  *
  * /dev/audio takes 16-bit signed stereo at 44,100 Hz. WAV files of
- * uncompressed PCM, 8- or 16-bit, mono or stereo, at any rate, are
- * made that: 8-bit samples are unsigned and widened, mono is doubled,
- * and other rates are taken to 44,100 Hz by repeating or skipping
- * samples (the nearest one). Tones are made with a sine table and
- * integer arithmetic (ManiOS's programs have no floating point), and
- * fade in and out over 5 ms, so they don't click. */
+ * uncompressed PCM (8- or 16-bit, mono or stereo) or mono IMA-ADPCM
+ * (format 0x0011), at any rate, are converted to 44,100 Hz 16-bit stereo.
+ * Tones are made with a sine table and integer arithmetic (ManiOS's
+ * programs have no floating point), and fade in and out over 5 ms, so
+ * they don't click. */
 #include <errno.h>
 #include <manios.h>
 #include <stdint.h>
@@ -102,6 +101,97 @@ static int tone(uint32_t hz, uint32_t ms)
 	return 0;
 }
 
+static const int8_t IMA_INDEX[8] = { -1, -1, -1, -1, 2, 4, 6, 8 };
+
+static const uint16_t IMA_STEP[89] = {
+	7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31,
+	34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143,
+	157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658,
+	724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024,
+	3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899,
+	15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767,
+};
+
+static int16_t ima_decode_nibble(int code, int32_t *pred, int *index)
+{
+	int step = IMA_STEP[*index];
+	int diff = step >> 3;
+	if (code & 1) diff += step >> 2;
+	if (code & 2) diff += step >> 1;
+	if (code & 4) diff += step;
+	if (code & 8) diff = -diff;
+	*pred += diff;
+	if (*pred > 32767) *pred = 32767;
+	if (*pred < -32768) *pred = -32768;
+	*index += IMA_INDEX[code & 7];
+	if (*index < 0) *index = 0;
+	if (*index > 88) *index = 88;
+	return (int16_t)*pred;
+}
+
+/* Streams mono IMA-ADPCM WAV blocks and resamples to RATE with linear interpolation. */
+static int play_ima_adpcm(int fd, uint32_t data, uint32_t rate, uint16_t align)
+{
+	if (align < 4 || align > 4096) {
+		return -1;
+	}
+	uint8_t blk[4096];
+	uint32_t step = (uint32_t)(((uint64_t)rate << 16) / RATE);
+	uint32_t pos = 0;
+	int16_t prev = 0, cur = 0;
+	int have_prev = 0;
+	uint32_t rem = data;
+
+	while (rem >= 4) {
+		uint32_t want = rem < align ? rem : align;
+		long got = 0;
+		while (got < (long)want) {
+			long n = read(fd, blk + got, want - (uint32_t)got);
+			if (n <= 0) {
+				break;
+			}
+			got += n;
+		}
+		if (got < 4) {
+			break;
+		}
+		rem -= (uint32_t)got;
+		int32_t pred = (int16_t)le16(blk);
+		int index = blk[2];
+		if (index > 88) {
+			index = 88;
+		}
+		int nbytes = (int)got - 4;
+		int nsamples = 1 + nbytes * 2;
+		for (int s = 0; s < nsamples; s++) {
+			int16_t v;
+			if (s == 0) {
+				v = (int16_t)pred;
+			} else {
+				uint8_t byte = blk[4 + (s - 1) / 2];
+				int nib = ((s - 1) & 1) ? (byte >> 4) : (byte & 0xF);
+				v = ima_decode_nibble(nib, &pred, &index);
+			}
+			if (!have_prev) {
+				prev = cur = v;
+				have_prev = 1;
+				continue;
+			}
+			prev = cur;
+			cur = v;
+			while (pos < 0x10000u) {
+				int32_t interp = prev + (int32_t)(((int32_t)(cur - prev) * (int32_t)pos) >> 16);
+				if (put((int16_t)interp, (int16_t)interp) < 0) {
+					return -1;
+				}
+				pos += step;
+			}
+			pos -= 0x10000u;
+		}
+	}
+	return 0;
+}
+
 static int play_file(const char *path)
 {
 	int fd = open(path, OREAD);
@@ -111,6 +201,7 @@ static int play_file(const char *path)
 	}
 	uint8_t head[12], chunk[8], fmt[16];
 	int channels = 0, bits = 0;
+	uint16_t format = 0, align = 0;
 	uint32_t rate = 0, data = 0;
 	int rc = -1;
 	if (read(fd, head, 12) != 12 || memcmp(head, "RIFF", 4) || memcmp(head + 8, "WAVE", 4)) {
@@ -124,12 +215,14 @@ static int play_file(const char *path)
 			if (read(fd, fmt, 16) != 16) {
 				break;
 			}
-			if (le16(fmt) != 1) {
-				fprintf(stderr, "play: %s: compressed (format %u), not PCM\n", path, le16(fmt));
+			format = le16(fmt);
+			if (format != 1 && format != 0x0011) {
+				fprintf(stderr, "play: %s: compressed (format %u), not PCM or IMA-ADPCM\n", path, format);
 				goto done;
 			}
 			channels = le16(fmt + 2);
 			rate = le32(fmt + 4);
+			align = le16(fmt + 12);
 			bits = le16(fmt + 14);
 			size -= 16;
 		} else if (!memcmp(chunk, "data", 4)) {
@@ -139,6 +232,14 @@ static int play_file(const char *path)
 		if (lseek(fd, (long)(size + (size & 1)), SEEK_CUR) < 0) {
 			break;
 		}
+	}
+	if (format == 0x0011) {
+		if (!data || channels != 1 || bits != 4 || rate < 1000 || rate > 192000) {
+			fprintf(stderr, "play: %s: unsupported IMA-ADPCM format\n", path);
+			goto done;
+		}
+		rc = play_ima_adpcm(fd, data, rate, align);
+		goto done;
 	}
 	if (!data || channels < 1 || channels > 2 || (bits != 8 && bits != 16) || rate < 1000
 	    || rate > 192000) {

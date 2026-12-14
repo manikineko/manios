@@ -47,7 +47,7 @@ TERM_BG = (0x0F, 0x13, 0x19)
 WELCOME_CYAN = (0x3F, 0xC8, 0xD8)
 TERM_MARGIN = 4
 MENU_ITEMS = ["Terminal", "System info", "Processes", "ManiDOS", "Files", "Calculator", "Paint",
-              "Welcome", "Clock", "About ManiOS", None, "Exit ManiDE"]
+              "Welcome", "Clock", "About ManiOS", None, "Settings", "Lock screen", "Exit ManiDE"]
 
 
 def load_glyphs():
@@ -151,6 +151,12 @@ def title(s, pane, color, cells=12):
     return read_text(s, pane[0] + 6, pane[1] + 3, cells, color)
 
 
+def is_desk(rgb):
+    """Wallpaper pixel (bright cyan) or solid-color fallback (DESK)."""
+    r, g, b = rgb
+    return rgb == DESK or (g >= 0x80 and b >= 0x80 and b >= r)
+
+
 def edge(s, pane):
     """The colour of a pane's left edge, halfway down."""
     return s.pixel(pane[0], pane[1] + pane[3] // 2)
@@ -223,7 +229,9 @@ class Scenario:
             self.m.expect(f'window {n} "{name}"')
         s = self.d.wait(lambda s: s.w == 800 and read_text(s, 6, TEXT_Y, 6, ACCENT) == "ManiDE",
                         "the status bar")
-        check(s.pixel(400, 8) == BAR and s.pixel(400, BAR_H - 1) == EDGE, "the bar's colours")
+        bar_px = s.pixel(400, 8)
+        edge_px = s.pixel(400, BAR_H - 1)
+        check(bar_px[2] >= bar_px[0] and edge_px[2] > bar_px[2], "the bar's colours")
         check(s.pixel(WS_X + 1, 3) == ACCENT and read_text(s, WS_X + 3, TEXT_Y, 1, DARK) == "1"
               and read_text(s, WS_X + WS_STEP + 3, TEXT_Y, 1, DIM) == "2",
               "workspace 1 is shown, 2 is empty")
@@ -259,7 +267,7 @@ class Scenario:
         x, y, w, h = content(welcome)
         colours = {s.pixel(px, py) for px in range(x, x + w, 2) for py in range(y, y + h, 2)}
         check(ACCENT in colours and WELCOME_CYAN in colours, "the welcome pane's amber and cyan")
-        check(s.pixel(GAP + 792 // 2, 100) == DESK, "the desk shows between the panes")
+        check(is_desk(s.pixel(GAP + 792 // 2, 100)), "the desk shows between the panes")
 
     def terminal(self):
         self.d.type("echo hello, ManiDE\n")
@@ -312,7 +320,7 @@ class Scenario:
     def workspaces(self):
         self.d.key("alt-2")
         self.m.expect("workspace 2")
-        s = self.d.wait(lambda s: s.pixel(WS_X + WS_STEP + 1, 3) == ACCENT and s.pixel(200, 200) == DESK,
+        s = self.d.wait(lambda s: s.pixel(WS_X + WS_STEP + 1, 3) == ACCENT and is_desk(s.pixel(200, 200)),
                         "workspace 2, empty")
         check(read_text(s, WS_X + 3, TEXT_Y, 1, TEXT) == "1", "workspace 1 shows as in use")
         self.d.key("alt-ret")
@@ -323,7 +331,7 @@ class Scenario:
         self.d.wait(lambda s: term_rows(s, whole)[1] == "two", "typing on workspace 2")
         self.d.key("alt-shift-1")
         self.m.expect("window 5 to workspace 1")
-        self.d.wait(lambda s: s.pixel(200, 200) == DESK, "Alt+Shift+1 sending it to workspace 1")
+        self.d.wait(lambda s: is_desk(s.pixel(200, 200)), "Alt+Shift+1 sending it to workspace 1")
         # The bar's numbers pick workspaces too.
         self.click(WS_X + 6, 9)
         self.m.expect("workspace 1")

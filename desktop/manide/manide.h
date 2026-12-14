@@ -16,16 +16,22 @@
 #include <stdbool.h>
 #include <zrpsrv.h>
 
-#define BAR_H 18        /* the status bar */
-#define HEAD_H 15       /* a pane's title strip */
+#define BAR_H 22        /* the status bar */
+#define HEAD_H 19       /* a pane's title strip */
 #define GAP 4           /* between panes, and around them */
-#define CLOSE_W 11      /* the close mark at a strip's right end */
+#define CLOSE_W 13      /* the close mark at a strip's right end */
+#define FOLD_W 13       /* the fold/unfold mark beside close */
 #define MAX_WINDOWS 16
 #define WORKSPACES 9
 #define TITLE_MAX 48
 #define EVENT_QUEUE 1024
 #define MIN_SIZE 16
 #define PROMPT_MAX 60
+#define PASS_MAX 32
+
+enum wallpaper_choice { WP_CAT, WP_HILL, WP_NONE, WP_COUNT };
+enum accent_choice { ACC_CYAN, ACC_BLUE, ACC_VIOLET, ACC_EMERALD, ACC_AMBER, ACC_COUNT };
+enum settings_tab { SET_APPEARANCE, SET_SOUND, SET_NETWORK, SET_SECURITY, SET_SYSTEM, SET_TABS };
 
 /* The palette (DESIGN.md §6): dark, cyan for the focus, amber, the
  * ManiOS mark, for what is current. */
@@ -49,6 +55,7 @@ struct window {
 	char title[TITLE_MAX + 1];
 	int ws;                  /* its workspace, 0 to WORKSPACES - 1 */
 	bool shown;              /* on the workspace in view, and tiled */
+	bool folded;             /* shaded down to a compact Aero glass tab */
 	struct gfx_rect pane;    /* its place on screen: edge, strip, content */
 	struct gfx_rect content; /* where its image goes */
 	int told_w, told_h;      /* the size last offered ("r W H") */
@@ -74,6 +81,7 @@ struct desktop {
 	int width, height;
 	struct gfx_screen screen;
 	struct gfx_canvas *back;
+	struct gfx_canvas *wallpaper;
 	struct zsrv *srv;
 	int kbd, mouse;
 
@@ -98,6 +106,25 @@ struct desktop {
 	char hint[128];          /* what Tab could complete */
 
 	bool quit;
+	bool has_audio;
+
+	int wp_choice;
+	int accent_choice;
+	int cfg_width, cfg_height;
+	bool sound_enabled;
+	bool lock_on_start;
+	char lock_pass[PASS_MAX + 1];
+	bool locked;
+	char lock_input[PASS_MAX + 1];
+	char lock_error[32];
+
+	bool settings_open;
+	int set_tab;
+	bool set_show_pass;
+	char set_pass[PASS_MAX + 1];
+	char set_status[48];
+	int wifi_sel;
+	char wifi_pass[PASS_MAX + 1];
 };
 
 extern struct desktop D;
@@ -106,6 +133,8 @@ extern const int MENU_COUNT;
 
 /* main.c */
 void launch(const char *command);
+int play_sound(const char *name);
+int resize_display(int width, int height);
 void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 /* wsys.c */
@@ -122,10 +151,12 @@ void show_workspace(int ws);
 void send_to_workspace(struct window *w, int ws);
 void next_layout(void);
 void grow_master(int delta);
+void toggle_fold(struct window *w);
 const char *layout_name(enum layout l);
 struct gfx_rect tiling_area(void);
 struct gfx_rect strip_rect(const struct window *w);
 struct gfx_rect close_rect(const struct window *w);
+struct gfx_rect fold_rect(const struct window *w);
 struct window *window_at(int x, int y);
 void add_window(struct window *w);
 void remove_window(struct window *w);
@@ -138,7 +169,32 @@ bool bar_update(void);
 const char *bar_left(void);
 const char *bar_right(void);
 
+struct prop_glyph {
+	uint8_t code;
+	uint8_t w, h;
+	int8_t xo, yo;
+	uint8_t adv;
+	uint16_t off;
+};
+
+struct prop_font {
+	uint8_t line_h;
+	uint8_t count;
+	const struct prop_glyph *glyphs;
+	const uint8_t *data;
+};
+
+extern const struct prop_font ui_font_12;
+extern const struct prop_font ui_font_20;
+extern const struct prop_font ui_font_clock;
+
 /* draw.c */
+int ui_text(struct gfx_canvas *c, const struct prop_font *f, int x, int y, const char *s,
+            gfx_color color);
+int ui_text_width(const struct prop_font *f, const char *s);
+void aero_glass(struct gfx_canvas *c, struct gfx_rect r, gfx_color top, gfx_color bot,
+                uint8_t shine);
+void aero_shadow(struct gfx_canvas *c, struct gfx_rect r);
 void damage(struct gfx_rect r);
 void damage_all(void);
 void damage_bar(void);
@@ -154,5 +210,23 @@ struct gfx_rect menu_rect(void);
 void handle_key(int key, bool alt);
 void handle_mouse(int dx, int dy, int buttons);
 void open_prompt(void);
+
+/* wallpaper.c */
+struct gfx_canvas *wallpaper_load(const char *path, int width, int height);
+
+/* lock.c */
+void config_load(void);
+void set_wallpaper_choice(int choice);
+gfx_color theme_focus(void);
+gfx_color theme_glass_top(bool focused);
+gfx_color theme_glass_bot(bool focused);
+void lock_open(void);
+void lock_key(int key);
+void lock_click(int x, int y);
+void draw_lock(struct gfx_canvas *c);
+void settings_open(void);
+void settings_key(int key);
+void settings_click(int x, int y);
+void draw_settings(struct gfx_canvas *c);
 
 #endif

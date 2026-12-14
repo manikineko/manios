@@ -25,7 +25,8 @@ static void set_menu(bool open)
 	if (D.menu_open != open) {
 		D.menu_open = open;
 		D.menu_sel = 0;
-		damage(menu_rect());
+		struct gfx_rect m = menu_rect();
+		damage((struct gfx_rect){ m.x, m.y, m.w + 2, m.h + 2 });
 		damage(bar_logo_rect());
 	}
 }
@@ -37,7 +38,13 @@ static void activate(int i)
 		return;
 	}
 	if (MENU[i].command) {
-		launch(MENU[i].command);
+		if (!strcmp(MENU[i].command, "!settings")) {
+			settings_open();
+		} else if (!strcmp(MENU[i].command, "!lock")) {
+			lock_open();
+		} else {
+			launch(MENU[i].command);
+		}
 	} else {
 		D.quit = true;
 	}
@@ -183,10 +190,14 @@ static bool alt_binding(int key)
 		grow_master(5);
 	} else if (key == ' ') {
 		next_layout();
+	} else if (key == 'f') {
+		toggle_fold(D.focus);
 	} else if (key == 'q') {
 		if (D.focus) {
 			post_event(D.focus, "c");
 		}
+	} else if (key == 'L') {
+		lock_open();
 	} else if (key == 'Q') {
 		D.quit = true;
 	} else {
@@ -197,6 +208,14 @@ static bool alt_binding(int key)
 
 void handle_key(int key, bool alt)
 {
+	if (D.locked) {
+		lock_key(key);
+		return;
+	}
+	if (D.settings_open) {
+		settings_key(key);
+		return;
+	}
 	if (D.prompt_open) {
 		prompt_key(key);
 		return;
@@ -230,6 +249,14 @@ void handle_key(int key, bool alt)
 /* A left click at (x, y). */
 static void click(int x, int y)
 {
+	if (D.locked) {
+		lock_click(x, y);
+		return;
+	}
+	if (D.settings_open) {
+		settings_click(x, y);
+		return;
+	}
 	if (D.menu_open) {
 		for (int i = 0; i < MENU_COUNT; i++) {
 			if (gfx_contains(menu_item_rect(i), x, y)) {
@@ -258,6 +285,8 @@ static void click(int x, int y)
 	set_focus(w);
 	if (gfx_contains(close_rect(w), x, y)) {
 		post_event(w, "c");
+	} else if (gfx_contains(fold_rect(w), x, y) || w->folded) {
+		toggle_fold(w);
 	} else if (gfx_contains(w->content, x, y)) {
 		D.grab = w;
 	}

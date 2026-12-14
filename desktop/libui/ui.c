@@ -1,8 +1,10 @@
 /* libui's core (ui.h): windows, the event loop, the widget tree, drawing,
  * focus, and the message that goes over the window. */
 #include "ui_priv.h"
+#include <dirent.h>
 #include <errno.h>
 #include <manios.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -385,9 +387,42 @@ static void message_ok(struct ui_widget *w, void *arg)
 	close_message(arg);
 }
 
+static void play_alert(const char *name)
+{
+	int afd = open("/dev/audio", OWRITE);
+	if (afd < 0) {
+		return;
+	}
+	close(afd);
+	char path[128];
+	snprintf(path, sizeof(path), "/boot/share/manide/%s", name);
+	int fd = open(path, OREAD);
+	if (fd < 0) {
+		DIR *d = opendir("/n");
+		struct dirent *e;
+		while (fd < 0 && d && (e = readdir(d))) {
+			snprintf(path, sizeof(path), "/n/%s/manios/pkg/share/manide/%s", e->d_name, name);
+			fd = open(path, OREAD);
+		}
+		if (d) {
+			closedir(d);
+		}
+	}
+	if (fd < 0) {
+		return;
+	}
+	close(fd);
+	int st;
+	while (reap(&st) > 0) {
+	}
+	char *argv[] = { "play", path, NULL };
+	spawn("/bin/play", argv);
+}
+
 void ui_message(struct ui *ui, const char *text)
 {
 	close_message(ui);
+	play_alert("error.wav");
 	struct ui_widget *m = ui_box_new(ui, NULL, &ui_vbox_class, 10, 0);
 	if (!m) {
 		return;

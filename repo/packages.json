@@ -421,6 +421,12 @@
         "bin/manide": "build/bootfs/bin/manide",
         "bin/desktop": "build/bootfs/bin/desktop",
         "share/manide/session": "userland/etc/manide",
+        "share/manide/wall.mwp": "desktop/manide/wallpaper.mwp",
+        "share/manide/hill": "desktop/manide/hill.mwp",
+        "share/manide/startup.wav": "desktop/manide/startup.wav",
+        "share/manide/shutdown.wav": "desktop/manide/shutdown.wav",
+        "share/manide/notify.wav": "desktop/manide/notify.wav",
+        "share/manide/error.wav": "desktop/manide/error.wav",
         "bin/about": "build/bootfs/bin/about",
         "bin/calc": "build/bootfs/bin/calc",
         "bin/clock": "build/bootfs/bin/clock",
@@ -432,9 +438,49 @@
         "bin/welcome": "build/bootfs/bin/welcome",
         "bin/widgets": "build/bootfs/bin/widgets"
       }
+    },
+    {
+      "name": "browser",
+      "kind": "native",
+      "title": "BabraiBrowser: ManiOS graphical HTML5 web browser",
+      "summary": "Multi-tab graphical web browser for ManiDE with TLS 1.3 HTTPS, HTML5/CSS/JS DOM rendering, PNG/JPEG/WebP/GIF/BMP/SVG images, YouTube playback, and private .babrai/.maneki DoH.",
+      "license": "BSD-2-Clause",
+      "minos": "0.32.0",
+      "requires": [
+        "manide"
+      ],
+      "status": "Tested on ManiOS 0.32.0 in QEMU: Wikipedia, DuckDuckGo, Hacker News, YouTube watch playback, BBC News, GitHub, and .babrai HTTPS",
+      "files": {
+        "bin/browser": "build/bootfs/bin/browser"
+      }
+    },
+    {
+      "name": "netsurf",
+      "kind": "native",
+      "title": "NetSurf 3.11: full HTML5 + CSS 2.1/3 graphical browser",
+      "summary": "Native i386 soft-float port of NetSurf 3.11 (libhubbub, libcss, libdom) for ManiDE over TLS 1.3 HTTPS, with CSS var()/gradient support, Noto Sans AA fonts, and PNG/JPEG/WebP/GIF/BMP/SVG images.",
+      "license": "GPL-2.0-only",
+      "minos": "0.32.0",
+      "requires": [
+        "manide"
+      ],
+      "status": "Tested on ManiOS 0.32.0 in QEMU: Wikipedia, Hacker News, DuckDuckGo, Lobste.rs, CNN Lite, GitHub, and .babrai HTTPS (zero x87 FPU instructions)",
+      "files": {
+        "bin/netsurf": "build/bootfs/bin/netsurf",
+        "share/netsurf/default.css": "build/bootfs/share/netsurf/default.css",
+        "share/netsurf/quirks.css": "build/bootfs/share/netsurf/quirks.css",
+        "share/netsurf/internal.css": "build/bootfs/share/netsurf/internal.css",
+        "share/netsurf/adblock.css": "build/bootfs/share/netsurf/adblock.css",
+        "share/netsurf/user.css": "build/bootfs/share/netsurf/user.css",
+        "share/netsurf/Messages": "build/bootfs/share/netsurf/Messages"
+      }
     }
   ],
   "groups": {
+    "browsers": [
+      "browser",
+      "netsurf"
+    ],
     "dos-tools": [
       "arj",
       "attrib",

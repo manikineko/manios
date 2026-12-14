@@ -49,6 +49,43 @@ int gfx_screen_open(struct gfx_screen *s, int width, int height)
 	return 0;
 }
 
+int gfx_screen_resize(struct gfx_screen *s, int width, int height)
+{
+	if (s->ctl < 0 || width < 320 || height < 200 || width > ROW_MAX) {
+		errno = EINVAL;
+		return -1;
+	}
+	char cmd[32], desc[64];
+	snprintf(cmd, sizeof(cmd), "mode %d %d", width, height);
+	long n = -1;
+	if (lseek(s->ctl, 0, SEEK_SET) == 0 && write(s->ctl, cmd, strlen(cmd)) >= 0
+	    && lseek(s->ctl, 0, SEEK_SET) == 0) {
+		n = read(s->ctl, desc, sizeof(desc) - 1);
+	}
+	if (n <= 0) {
+		if (n == 0) {
+			errno = EIO;
+		}
+		return -1;
+	}
+	desc[n] = '\0';
+	char *p = desc;
+	int nw = (int)strtol(p, &p, 10);
+	int nh = (int)strtol(p, &p, 10);
+	int nd = (int)strtol(p, &p, 10);
+	int np = (int)strtol(p, &p, 10);
+	if (nw <= 0 || nh <= 0 || nw > ROW_MAX) {
+		errno = EIO;
+		return -1;
+	}
+	s->width = nw;
+	s->height = nh;
+	s->depth = nd;
+	s->pitch = np;
+	s->rgb332 = strstr(p, "rgb332") != NULL;
+	return 0;
+}
+
 void gfx_screen_close(struct gfx_screen *s)
 {
 	if (s->ctl >= 0) {

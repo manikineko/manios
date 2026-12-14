@@ -110,7 +110,7 @@ static int parse_mode(const char *mode, unsigned *flags, int *append)
 		*flags = F_WRITE;
 		return OWRITE | O_CREAT | O_TRUNC;
 	}
-	if (!strcmp(mode, "a")) {
+	if (!strcmp(mode, "a") || !strcmp(mode, "ab")) {
 		*flags = F_WRITE;
 		*append = 1;
 		return OWRITE | O_CREAT;

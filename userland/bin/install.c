@@ -129,6 +129,7 @@ struct choices {
 	const struct profile *profile;
 	char packages[300];
 	char hostname[40];
+	char password[36];
 	char net[48], dns[20];
 	char repo[160];
 	char extra[BA_CMDLINE_MAX]; /* KEY=VALUE words given as they are */
@@ -309,6 +310,7 @@ static int interactive(struct choices *c)
 
 	step(3, "host name");
 	ask("This machine's name", "manios", c->hostname, sizeof(c->hostname));
+	ask("Lock screen password", "manios", c->password, sizeof(c->password));
 
 	step(4, "disk");
 	printf("Hard disks:\n");
@@ -409,6 +411,8 @@ int main(int argc, char **argv)
 			}
 		} else if (!strcmp(o, "--hostname")) {
 			snprintf(c.hostname, sizeof(c.hostname), "%s", v);
+		} else if (!strcmp(o, "--password")) {
+			snprintf(c.password, sizeof(c.password), "%s", v);
 		} else if (!strcmp(o, "--net")) {
 			snprintf(c.net, sizeof(c.net), "%s", v);
 		} else if (!strcmp(o, "--dns")) {
@@ -602,11 +606,14 @@ int main(int argc, char **argv)
 			}
 			repo = "disk";
 		}
-		char cfg[700];
+		char cfg[768];
 		int n = snprintf(cfg, sizeof(cfg),
 		                 "# ManiOS setup (install, 0.30.0): setup reads this at the first start.\r\n"
 		                 "profile=%s\r\npackages=%s\r\nrepo=%s\r\nfallback=http://manios.nl/repo\r\n",
 		                 c.profile->name, packages, repo);
+		if (c.password[0] && n > 0 && (size_t)n < sizeof(cfg)) {
+			n += snprintf(cfg + n, sizeof(cfg) - (size_t)n, "password=%s\r\n", c.password);
+		}
 		name83("SETUP.CFG", files[0].name83);
 		files[0].data = (uint8_t *)cfg;
 		files[0].size = (uint32_t)n;

@@ -102,19 +102,29 @@ static void network(char *buf, size_t size)
 {
 	char text[512];
 	strlcpy(buf, "no network", size);
-	if (slurp("/dev/net", text, sizeof(text)) <= 0) {
-		return;
-	}
-	for (char *line = strtok(text, "\n"); line; line = strtok(NULL, "\n")) {
-		char name[16], addr[24];
-		word(word(line, name, sizeof(name)), addr, sizeof(addr));
-		if (name[0] && addr[0] && strcmp(name, "lo")) {
-			char *slash = strchr(addr, '/');
-			if (slash) {
-				*slash = '\0';
+	if (slurp("/dev/net", text, sizeof(text)) > 0) {
+		for (char *line = strtok(text, "\n"); line; line = strtok(NULL, "\n")) {
+			char name[16], addr[24];
+			word(word(line, name, sizeof(name)), addr, sizeof(addr));
+			if (name[0] && addr[0] && strcmp(name, "lo")) {
+				char *slash = strchr(addr, '/');
+				if (slash) {
+					*slash = '\0';
+				}
+				snprintf(buf, size, "%s %s", name, addr);
+				return;
 			}
-			snprintf(buf, size, "%s %s", name, addr);
-			return;
+		}
+	}
+	/* Fall back to connected Wi-Fi SSID from /dev/wifi. */
+	if (slurp("/dev/wifi", text, sizeof(text)) > 0 && strstr(text, "state connected")) {
+		const char *s = strstr(text, "\nssid ");
+		if (s) {
+			char ssid[33];
+			word(s + 6, ssid, sizeof(ssid));
+			if (ssid[0]) {
+				snprintf(buf, size, "wifi %s", ssid);
+			}
 		}
 	}
 }

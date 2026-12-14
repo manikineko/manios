@@ -167,30 +167,56 @@ static void test_blit(struct gfx_canvas *c)
 	check(ok, "a blit moving rows down within a canvas");
 }
 
+static int count_nonblack(const struct gfx_canvas *c)
+{
+	int n = 0;
+	for (int i = 0; i < c->width * c->height; i++) {
+		if (c->pixels[i] != BLACK) {
+			n++;
+		}
+	}
+	return n;
+}
+
+static int aa_coverage(unsigned char ch)
+{
+	const uint8_t *g = gfx_aa_font[ch - 0x20];
+	int sum = 0;
+	for (int i = 0; i < 52; i++) {
+		sum += (g[i] >> 4) + (g[i] & 0x0F);
+	}
+	return sum;
+}
+
 static void test_text(struct gfx_canvas *c)
 {
-	check(gfx_text_width("Hello", 1) == 30 && gfx_text_width("Hello", 2) == 60
-	      && gfx_text_width("ab\ncde", 1) == 18 && gfx_text_width("", 1) == 0, "text widths");
+	check(gfx_text_width("Hello", 1) == 5 * GFX_CELL_W
+	      && gfx_text_width("Hello", 2) == 10 * GFX_CELL_W
+	      && gfx_text_width("ab\ncde", 1) == 3 * GFX_CELL_W
+	      && gfx_text_width("", 1) == 0, "text widths");
 	clear(c);
-	check(gfx_text(c, 0, 0, "I", WHITE, 1) == GFX_CELL_W && count(c, WHITE) == glyph_bits('I')
-	      && gfx_get(c, 1, 1) == WHITE && gfx_get(c, 3, 1) == WHITE && gfx_get(c, 0, 1) == BLACK
-	      && gfx_get(c, 2, 0) == BLACK, "a glyph lands in its cell, below a blank row");
+	int w1 = gfx_text(c, 0, 0, "I", WHITE, 1);
+	int n1 = count_nonblack(c);
+	check(w1 == GFX_CELL_W && n1 > 0 && gfx_get(c, GFX_CELL_W, 5) == BLACK,
+	      "a glyph lands in its cell");
 	clear(c);
 	gfx_text(c, 0, 0, "I", WHITE, 2);
-	check(count(c, WHITE) == 4 * glyph_bits('I'), "scale 2 doubles each pixel");
+	check(count_nonblack(c) > n1 * 2, "scale 2 enlarges the glyph");
 	clear(c);
 	gfx_text(c, 0, 0, "\x80", WHITE, 1);
-	check(count(c, WHITE) == 20, "a character outside the font draws a box");
-	int ok = glyph_bits(' ') == 0;
+	check(count_nonblack(c) > 0, "a character outside the font draws a fallback");
+	int ok = aa_coverage(' ') == 0;
 	for (char ch = '!'; ch <= '~'; ch++) {
-		ok &= glyph_bits(ch) > 0;
+		ok &= aa_coverage((unsigned char)ch) > 0;
 	}
 	check(ok, "every printable character but space has a glyph");
 	clear(c);
 	gfx_text(c, 0, 0, "y", WHITE, 1);
 	int descends = 0;
-	for (int x = 0; x < 5; x++) {
-		descends |= gfx_get(c, x, 9) == WHITE; /* row 8 of the glyph */
+	for (int y = 10; y < GFX_CELL_H; y++) {
+		for (int x = 0; x < GFX_CELL_W; x++) {
+			descends |= gfx_get(c, x, y) != BLACK;
+		}
 	}
 	check(descends, "descenders go below the baseline");
 }

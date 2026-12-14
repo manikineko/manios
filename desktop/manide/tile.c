@@ -34,6 +34,12 @@ struct gfx_rect close_rect(const struct window *w)
 	return (struct gfx_rect){ s.x + s.w - CLOSE_W - 3, s.y, CLOSE_W + 3, s.h };
 }
 
+struct gfx_rect fold_rect(const struct window *w)
+{
+	struct gfx_rect cl = close_rect(w);
+	return (struct gfx_rect){ cl.x - FOLD_W - 3, cl.y, FOLD_W + 2, cl.h };
+}
+
 struct window *window_at(int x, int y)
 {
 	for (int i = 0; i < D.count; i++) {
@@ -71,49 +77,97 @@ static void place(struct window *w, struct gfx_rect pane)
 	}
 }
 
+static void place_folded(struct window *w, struct gfx_rect tab)
+{
+	w->shown = true;
+	w->pane = tab;
+	w->content = (struct gfx_rect){ 0, 0, 0, 0 };
+}
+
 void retile(void)
 {
-	struct window *list[MAX_WINDOWS];
-	int n = 0;
+	struct window *open_list[MAX_WINDOWS], *fold_list[MAX_WINDOWS];
+	int nopen = 0, nfold = 0;
 	for (int i = 0; i < D.count; i++) {
 		D.order[i]->shown = false;
 		if (D.order[i]->ws == D.ws) {
-			list[n++] = D.order[i];
+			if (D.order[i]->folded) {
+				fold_list[nfold++] = D.order[i];
+			} else {
+				open_list[nopen++] = D.order[i];
+			}
 		}
 	}
-	struct gfx_rect a = tiling_area();
+	struct gfx_rect full = tiling_area();
+	struct gfx_rect a = full;
+	if (nfold > 0) {
+		int tab_h = HEAD_H + 1;
+		int max_w = 180;
+		int tab_w = (a.w - (nfold - 1) * GAP) / nfold;
+		if (tab_w > max_w) {
+			tab_w = max_w;
+		}
+		if (tab_w < 72) {
+			tab_w = 72;
+		}
+		for (int i = 0; i < nfold; i++) {
+			int tx = a.x + i * (tab_w + GAP);
+			if (tx + tab_w > a.x + a.w) {
+				tab_w = a.x + a.w - tx;
+			}
+			if (tab_w >= 32) {
+				place_folded(fold_list[i], (struct gfx_rect){ tx, a.y, tab_w, tab_h });
+			}
+		}
+		a.y += tab_h + GAP;
+		a.h -= tab_h + GAP;
+	}
 	struct workspace *ws = &D.wss[D.ws];
-	if (n == 0) {
-		/* nothing to place */
-	} else if (ws->layout == LAYOUT_MONO || n == 1) {
-		place(D.focus && D.focus->ws == D.ws ? D.focus : list[0], a);
+	if (nopen == 0) {
+		/* nothing open to tile */
+	} else if (ws->layout == LAYOUT_MONO || nopen == 1) {
+		struct window *pick = (D.focus && D.focus->ws == D.ws && !D.focus->folded) ? D.focus : open_list[0];
+		place(pick, a);
 	} else if (ws->layout == LAYOUT_TALL) {
 		int master_w = (a.w - GAP) * ws->master / 100;
-		place(list[0], (struct gfx_rect){ a.x, a.y, master_w, a.h });
-		for (int i = 1; i < n; i++) {
+		place(open_list[0], (struct gfx_rect){ a.x, a.y, master_w, a.h });
+		for (int i = 1; i < nopen; i++) {
 			int y, h;
-			share(a.y, a.h, n - 1, i - 1, &y, &h);
-			place(list[i], (struct gfx_rect){ a.x + master_w + GAP, y, a.w - master_w - GAP, h });
+			share(a.y, a.h, nopen - 1, i - 1, &y, &h);
+			place(open_list[i], (struct gfx_rect){ a.x + master_w + GAP, y, a.w - master_w - GAP, h });
 		}
 	} else {
 		int cols = 1;
-		while (cols * cols < n) {
+		while (cols * cols < nopen) {
 			cols++;
 		}
 		int k = 0;
 		for (int c = 0; c < cols; c++) {
-			int rows = n / cols + (c >= cols - n % cols ? 1 : 0);
+			int rows = nopen / cols + (c >= cols - nopen % cols ? 1 : 0);
 			int x, w;
 			share(a.x, a.w, cols, c, &x, &w);
 			for (int r = 0; r < rows; r++) {
 				int y, h;
 				share(a.y, a.h, rows, r, &y, &h);
-				place(list[k++], (struct gfx_rect){ x, y, w, h });
+				place(open_list[k++], (struct gfx_rect){ x, y, w, h });
 			}
 		}
 	}
-	damage(a);
+	damage(full);
 	damage_bar();
+}
+
+void toggle_fold(struct window *w)
+{
+	if (!w) {
+		return;
+	}
+	w->folded = !w->folded;
+	if (!w->folded) {
+		set_focus(w);
+	}
+	retile();
+	say("window %d %s", w->id, w->folded ? "folded" : "unfolded");
 }
 
 void set_focus(struct window *w)

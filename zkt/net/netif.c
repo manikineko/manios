@@ -1,6 +1,7 @@
 /* Interfaces, the network thread, loopback, and stack start-up. */
 #include "net.h"
 #include "tcp.h"
+#include "wifi.h"
 #include "device.h"
 #include "cmdline.h"
 #include "cpu.h"
@@ -318,6 +319,7 @@ static struct device net_device = { .name = "net", .class = DEVICE_CHAR, .char_o
 void net_init(void)
 {
 	device_register(&net_device);
+	wifi_init();
 	loopback.ip = IP_LOOPBACK;
 	loopback.netmask = IP_ADDR(255, 0, 0, 0);
 	netif_register(&loopback);

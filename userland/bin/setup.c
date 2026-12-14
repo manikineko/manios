@@ -25,7 +25,7 @@
 #define FALLBACK "http://manios.nl/repo"
 #define BATCH 12 /* a command takes at most 16 arguments */
 
-static char profile[32], packages[512], repo[200], fallback[200] = FALLBACK;
+static char profile[32], packages[512], repo[200], fallback[200] = FALLBACK, password[36];
 
 static int is_file(const char *p)
 {
@@ -69,6 +69,8 @@ static void read_cfg(const char *path)
 			snprintf(repo, sizeof(repo), "%s", eq);
 		} else if (!strcmp(line, "fallback")) {
 			snprintf(fallback, sizeof(fallback), "%s", eq);
+		} else if (!strcmp(line, "password")) {
+			snprintf(password, sizeof(password), "%s", eq);
 		}
 	}
 	if (f) {
@@ -191,6 +193,22 @@ static int finish(const char *disk)
 	}
 	snprintf(p, sizeof(p), "/n/%s/home", disk);
 	mkdir(p, 0755);
+	if (password[0]) {
+		snprintf(p, sizeof(p), "/n/%s/manios", disk);
+		mkdir(p, 0755);
+		snprintf(p, sizeof(p), "/n/%s/manios/etc", disk);
+		mkdir(p, 0755);
+		snprintf(p, sizeof(p), "/n/%s/manios/etc/manide.cfg", disk);
+		int pfd = open(p, OWRITE | O_CREAT | O_TRUNC);
+		if (pfd >= 0) {
+			char line[64];
+			int len = snprintf(line, sizeof(line), "password=%s\n", password);
+			if (len > 0) {
+				write(pfd, line, (size_t)len);
+			}
+			close(pfd);
+		}
+	}
 	if (failed) {
 		printf("setup: some packages did not install; setup runs again at the next start\n"
 		       "       (or run pkg install yourself)\n");

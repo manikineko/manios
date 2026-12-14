@@ -104,6 +104,9 @@ DOS_OBJECTS := $(patsubst %.c,$(BUILD)/%.o,$(wildcard userland/dos/*.c))
 DOSRUN_OBJECTS := $(patsubst %.c,$(BUILD)/%.o,$(wildcard userland/dosrun/*.c))
 DESKTOP_APPS := $(patsubst desktop/apps/%.c,%,$(wildcard desktop/apps/*.c))
 DESKTOP_BOOTFS := $(patsubst %,$(BUILD)/bootfs/bin/%,$(DESKTOP_APPS))
+NETSURF_RES_NAMES := default.css quirks.css internal.css adblock.css user.css Messages SearchEngines
+NETSURF_BOOTFS_RES := $(patsubst %,$(BUILD)/bootfs/share/netsurf/%,$(NETSURF_RES_NAMES))
+NETSURF_BOOTFS := $(BUILD)/bootfs/bin/netsurf $(NETSURF_BOOTFS_RES)
 USER_PROGRAMS := $(patsubst userland/%.c,%,$(wildcard userland/bin/*.c userland/test/*.c)) \
                  $(patsubst %,bin/%,$(OBSD_TOOLS))
 USER_OBJECTS := $(patsubst %,$(BUILD)/userland/%.o,$(USER_PROGRAMS))
@@ -116,7 +119,11 @@ NOTICES := $(BUILD)/bootfs/etc/notices
 BASE_ONLY := $(BUILD)/bootfs/bin/setup $(BUILD)/bootfs/bin/mkfat $(BUILD)/bootfs/etc/rc.setup
 ALL_BOOTFS_FILES := $(patsubst %,$(BUILD)/bootfs/%,$(USER_PROGRAMS)) \
                 $(patsubst userland/%,$(BUILD)/bootfs/%,$(wildcard userland/etc/*)) \
-                $(BUILD)/bootfs/bin/manide $(DESKTOP_BOOTFS) $(NOTICES) \
+                $(BUILD)/bootfs/bin/manide $(BUILD)/bootfs/share/manide/wallpaper \
+                $(BUILD)/bootfs/share/manide/hill \
+                $(BUILD)/bootfs/share/manide/startup.wav $(BUILD)/bootfs/share/manide/shutdown.wav \
+                $(BUILD)/bootfs/share/manide/notify.wav $(BUILD)/bootfs/share/manide/error.wav \
+                $(DESKTOP_BOOTFS) $(NETSURF_BOOTFS) $(NOTICES) \
                 $(BUILD)/bootfs/bin/dos $(BUILD)/bootfs/autoexec.bat \
                 $(BUILD)/bootfs/bin/dosrun \
                 $(BUILD)/bootfs/test/pipeseek1
@@ -131,7 +138,11 @@ BOOTFS_OBJECT := $(BUILD)/bootfs.o
 # (manide, manidos). The ISO carries it as BASE.BIN beside the full boot
 # area; the installer writes it.
 BASE := $(BUILD)/base
-BASE_LEFT_OUT := $(BUILD)/bootfs/bin/manide $(DESKTOP_BOOTFS) $(BUILD)/bootfs/bin/desktop \
+BASE_LEFT_OUT := $(BUILD)/bootfs/bin/manide $(BUILD)/bootfs/share/manide/wallpaper \
+                 $(BUILD)/bootfs/share/manide/hill \
+                 $(BUILD)/bootfs/share/manide/startup.wav $(BUILD)/bootfs/share/manide/shutdown.wav \
+                 $(BUILD)/bootfs/share/manide/notify.wav $(BUILD)/bootfs/share/manide/error.wav \
+                 $(DESKTOP_BOOTFS) $(NETSURF_BOOTFS) $(BUILD)/bootfs/bin/desktop \
                  $(BUILD)/bootfs/etc/manide $(BUILD)/bootfs/bin/dos $(BUILD)/bootfs/autoexec.bat \
                  $(BUILD)/bootfs/bin/dosrun
 BASE_FILES := $(filter-out $(BASE_LEFT_OUT) $(TEST_DISK_ONLY),$(ALL_BOOTFS_FILES))
@@ -224,6 +235,30 @@ $(BUILD)/bootfs/bin/manide: $(BUILD)/desktop/manide/manide.elf
 	@mkdir -p $(dir $@)
 	$(STRIP) -o $@ $<
 
+$(BUILD)/bootfs/share/manide/wallpaper: desktop/manide/wallpaper.mwp
+	@mkdir -p $(dir $@)
+	cp $< $@
+
+$(BUILD)/bootfs/share/manide/hill: desktop/manide/hill.mwp
+	@mkdir -p $(dir $@)
+	cp $< $@
+
+$(BUILD)/bootfs/share/manide/startup.wav: desktop/manide/startup.wav
+	@mkdir -p $(dir $@)
+	cp $< $@
+
+$(BUILD)/bootfs/share/manide/shutdown.wav: desktop/manide/shutdown.wav
+	@mkdir -p $(dir $@)
+	cp $< $@
+
+$(BUILD)/bootfs/share/manide/notify.wav: desktop/manide/notify.wav
+	@mkdir -p $(dir $@)
+	cp $< $@
+
+$(BUILD)/bootfs/share/manide/error.wav: desktop/manide/error.wav
+	@mkdir -p $(dir $@)
+	cp $< $@
+
 $(BUILD)/bootfs/bin/dos: $(BUILD)/userland/dos/dos.elf
 	@mkdir -p $(dir $@)
 	$(STRIP) -o $@ $<
@@ -245,6 +280,8 @@ $(BUILD)/bootfs/autoexec.bat: userland/dos/autoexec.bat
 $(DESKTOP_BOOTFS): $(BUILD)/bootfs/bin/%: $(BUILD)/desktop/apps/%.elf
 	@mkdir -p $(dir $@)
 	$(STRIP) -o $@ $<
+
+include desktop/netsurf/netsurf.mk
 
 $(BUILD)/userland/%.o: userland/%.c
 	@mkdir -p $(dir $@)

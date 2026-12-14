@@ -68,15 +68,16 @@ void gfx_blit_blend(struct gfx_canvas *dst, int x, int y, const struct gfx_canva
 /* Blends one colour over another: the "source over" operator. */
 gfx_color gfx_blend(gfx_color over, gfx_color under);
 
-/* Text in the ManiOS font (font.txt): cells of 6x11 pixels, times
- * `scale`. (x, y) is the top-left of the first cell. '\n' starts a new
- * line; characters outside printable ASCII draw as a box. Returns the
+/* Text in the anti-aliased ManiOS font (font_aa.c): cells of 7x13 pixels,
+ * times `scale`. (x, y) is the top-left of the first cell. '\n' starts a
+ * new line; characters outside printable ASCII draw as a box. Returns the
  * width of the widest line drawn. */
-#define GFX_CELL_W 6
-#define GFX_CELL_H 11
+#define GFX_CELL_W 7
+#define GFX_CELL_H 13
 int gfx_text(struct gfx_canvas *c, int x, int y, const char *s, gfx_color color, int scale);
 int gfx_text_width(const char *s, int scale);
 extern const uint8_t gfx_font[95][9];
+extern const uint8_t gfx_aa_font[95][52];
 
 /* The screen: /dev/fb in a graphics mode. */
 struct gfx_screen {
@@ -87,6 +88,8 @@ struct gfx_screen {
 /* Switches to a width x height mode (Bochs VBE), or VGA's 320x200 when
  * width is 0. Returns 0, or -1 with errno set. */
 int gfx_screen_open(struct gfx_screen *s, int width, int height);
+/* Switches an already-open screen to a new width x height mode. */
+int gfx_screen_resize(struct gfx_screen *s, int width, int height);
 /* Back to text mode. */
 void gfx_screen_close(struct gfx_screen *s);
 /* Copies rectangle r of the canvas (the screen's size) to the screen. */
