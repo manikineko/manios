@@ -1,11 +1,12 @@
 # ManiOS
 
-Current development version: **0.31.0** -- servers: programs listen for
-TCP connections, /dev/random, background jobs, kill and ^C; sshd, httpd,
-telnetd, ircd and ftpd in the package repository
-([notes](docs/releases/0.31.0.md), [guide](docs/servers.md)).
-Latest release: [0.30.0](docs/releases/0.30.0.md) -- a Debian-style installer
-with profiles; ManiDE and ManiDOS as packages ([install](docs/install.md)).
+Current development version: **0.32.0** -- graphical TLS 1.3 web browsers
+(**NetSurf 3.11** and **BabraiBrowser**), Aero Glass ManiDE with wallpapers
+and Settings, and `pkg install @browsers` in the signed package repository
+([notes](docs/releases/0.32.0.md)).
+Previous release: [0.31.0](docs/releases/0.31.0.md) -- TCP servers (`sshd`,
+`httpd`, `telnetd`, `ircd`, `ftpd`), `/dev/random`, background jobs, and
+`kill` ([guide](docs/servers.md)).
 
 An independent operating system with **ZKT (ZygKernel Technology)** at
 its core, BSD technology adopted where it legally and technically earns
@@ -138,7 +139,13 @@ this way.
 `gfxdemo vga` for 320x200 on any VGA card) and returns to text on
 Enter.
 
-![ManiDE: fetch, the welcome, top and a terminal](docs/desktop/screenshot.png)
+![ManiDE 0.32.0: Aero Glass desktop with fetch, welcome, top and a terminal](docs/desktop/screenshot.png)
+
+![ManiDE Settings: wallpapers, Aero accents, layouts and display resolutions](docs/desktop/settings.png)
+
+![NetSurf 3.11 rendering Wikipedia over TLS 1.3 inside ManiDE](docs/desktop/netsurf.png)
+
+![BabraiBrowser running inside ManiDE](docs/desktop/babraibrowser.png)
 
 `manide` starts **ManiDE**, the ManiOS desktop (800x600; `manide 1024
 768`): a tiling window manager whose panes share the screen, nine
