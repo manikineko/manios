@@ -28,22 +28,22 @@
 struct desktop D;
 
 const struct menu_item MENU[] = {
-	{ "Terminal", "term" },
-	{ "NetSurf", "netsurf" },
-	{ "BabraiBrowser", "browser" },
-	{ "System info", "term fetch" },
-	{ "Processes", "term top" },
-	{ "ManiDOS", "term dos" },
-	{ "Files", "files" },
-	{ "Calculator", "calc" },
-	{ "Paint", "paint" },
-	{ "Welcome", "welcome" },
-	{ "Clock", "clock" },
-	{ "About ManiOS", "about" },
-	{ NULL, NULL },
-	{ "Settings", "!settings" },
-	{ "Lock screen", "!lock" },
-	{ "Exit ManiDE", NULL },
+	{ "Terminal", "term", MD_ICON_TERMINAL },
+	{ "NetSurf", "netsurf", MD_ICON_NETSURF },
+	{ "BabraiBrowser", "browser", MD_ICON_BABRAI },
+	{ "System info", "term fetch", MD_ICON_SYSTEM_INFO },
+	{ "Processes", "term top", MD_ICON_PROCESSES },
+	{ "ManiDOS", "term dos", MD_ICON_MANIDOS },
+	{ "Files", "files", MD_ICON_FILES },
+	{ "Calculator", "calc", MD_ICON_CALCULATOR },
+	{ "Paint", "paint", MD_ICON_PAINT },
+	{ "Welcome", "welcome", MD_ICON_WELCOME },
+	{ "Clock", "clock", MD_ICON_CLOCK },
+	{ "About ManiOS", "about", MD_ICON_ABOUT },
+	{ NULL, NULL, MD_ICON_START },
+	{ "Settings", "!settings", MD_ICON_SETTINGS },
+	{ "Lock screen", "!lock", MD_ICON_LOCK },
+	{ "Exit ManiDE", NULL, MD_ICON_START },
 };
 const int MENU_COUNT = sizeof(MENU) / sizeof(MENU[0]);
 

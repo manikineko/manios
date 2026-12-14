@@ -12,7 +12,7 @@
 #define TEXT_Y ((BAR_H - 15) / 2)
 /* The bar, left to right: the name, the workspaces, the layout, facts. */
 #define LOGO_X 8
-#define WS_X 88
+#define WS_X 40
 #define WS_STEP 16
 #define LAYOUT_X (WS_X + WORKSPACES * WS_STEP + 6)
 #define FACTS_X (LAYOUT_X + 54) /* after "[grid] | " */
@@ -76,7 +76,7 @@ struct gfx_rect cursor_rect(void)
 
 struct gfx_rect bar_logo_rect(void)
 {
-	return (struct gfx_rect){ 0, 0, LOGO_X + ui_text_width(&ui_font_12, "ManiDE") + 10, BAR_H };
+	return (struct gfx_rect){ 0, 0, LOGO_X + MD_ICON_SZ + 10, BAR_H };
 }
 
 struct gfx_rect bar_ws_rect(int ws)
@@ -252,6 +252,17 @@ static void facts(struct gfx_canvas *c, int x, int width, const char *s)
 	}
 }
 
+static void draw_icon_bitmap(struct gfx_canvas *c, int x, int y, const uint32_t *pixels, int sz)
+{
+	struct gfx_canvas src = {
+		.width = sz,
+		.height = sz,
+		.pixels = (uint32_t *)pixels,
+		.clip = { 0, 0, sz, sz },
+	};
+	gfx_blit_blend(c, x, y, &src, (struct gfx_rect){ 0, 0, sz, sz });
+}
+
 static void draw_bar(struct gfx_canvas *c)
 {
 	aero_glass(c, (struct gfx_rect){ 0, 0, D.width, BAR_H - 1 },
@@ -265,8 +276,8 @@ static void draw_bar(struct gfx_canvas *c)
 		aero_glass(c, (struct gfx_rect){ logo.x + 1, 1, logo.w - 2, BAR_H - 3 },
 		           GFX_RGBA(0x18, 0x46, 0x6B, 175), GFX_RGBA(0x0D, 0x28, 0x42, 195), 60);
 	}
-	int x = ui_text(c, &ui_font_12, LOGO_X, TEXT_Y, "ManiDE", C_ACCENT) + LOGO_X + 4;
-	ui_text(c, &ui_font_12, x, TEXT_Y, "| ws:", C_DIM);
+	draw_icon_bitmap(c, LOGO_X + 2, TEXT_Y + 1, MD_ICONS_16[MD_ICON_START], MD_ICON_SZ);
+
 	for (int i = 0; i < WORKSPACES; i++) {
 		bool used = false;
 		for (int k = 0; k < D.count; k++) {
@@ -417,7 +428,10 @@ static void draw_menu(struct gfx_canvas *c)
 			gfx_fill(c, it, theme_focus());
 			gfx_hline(c, it.x, it.y, it.w, GFX_RGBA(255, 255, 255, 115));
 		}
-		ui_text(c, &ui_font_12, it.x + 12, it.y + (ITEM_H - ui_font_12.line_h) / 2,
+		draw_icon_bitmap(c, it.x + 6, it.y + (ITEM_H - MD_ICON_SZ) / 2,
+		                 MD_ICONS_16[MENU[i].icon], MD_ICON_SZ);
+		ui_text(c, &ui_font_12, it.x + 6 + MD_ICON_SZ + 8,
+		        it.y + (ITEM_H - ui_font_12.line_h) / 2,
 		        MENU[i].label, selected ? C_DARK : C_TEXT);
 	}
 }

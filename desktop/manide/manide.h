@@ -26,6 +26,16 @@
 #define TITLE_MAX 48
 #define EVENT_QUEUE 1024
 #define MIN_SIZE 16
+#define MD_ICON_SZ    16
+#define MD_ICON_COUNT 17
+#define MD_ICON_START 0
+enum md_icon {
+	MD_ICON_ABOUT = 1, MD_ICON_BABRAI, MD_ICON_CALCULATOR, MD_ICON_CLOCK,
+	MD_ICON_EDITOR, MD_ICON_FILES, MD_ICON_LOCK, MD_ICON_MANIDOS,
+	MD_ICON_MANIWRITE, MD_ICON_NETSURF, MD_ICON_PAINT, MD_ICON_PROCESSES,
+	MD_ICON_SETTINGS, MD_ICON_SYSTEM_INFO, MD_ICON_TERMINAL, MD_ICON_WELCOME,
+};
+#define MD_START_SZ   24
 #define PROMPT_MAX 60
 #define PASS_MAX 32
 
@@ -75,6 +85,7 @@ struct workspace {
 struct menu_item {
 	const char *label;
 	const char *command; /* NULL: a separator, or "Exit ManiDE" if label is set */
+	int icon; /* MD_ICON_* index into MD_ICONS_16 */
 };
 
 struct desktop {
@@ -130,6 +141,10 @@ struct desktop {
 extern struct desktop D;
 extern const struct menu_item MENU[];
 extern const int MENU_COUNT;
+
+/* The new ManiDE icons (icons.c): 16x16 set + the 24x24 start orb. */
+extern const uint32_t MD_ICONS_16[MD_ICON_COUNT][MD_ICON_SZ * MD_ICON_SZ];
+extern const uint32_t MD_START_ICON[MD_START_SZ * MD_START_SZ];
 
 /* main.c */
 void launch(const char *command);

@@ -245,6 +245,7 @@ $(BUILD)/bootfs/bin/manide: $(BUILD)/desktop/manide/manide.elf
 	@mkdir -p $(dir $@)
 	$(STRIP) -o $@ $<
 
+
 $(BUILD)/bootfs/share/manide/wallpaper: desktop/manide/wallpaper.mwp
 	@mkdir -p $(dir $@)
 	cp $< $@
