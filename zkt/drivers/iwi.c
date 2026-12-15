@@ -299,7 +299,7 @@ static struct {
 		uint8_t data[ETH_FRAME_MAX + 8];
 	} rxq[RXQ_FRAMES];
 	unsigned rxq_head, rxq_tail;
-	uint32_t join_diag[4];
+	unsigned n_dataframes, n_eapol, n_eapol_bad, n_dec_fail, n_tx;
 } sc;
 
 /* --- registers ------------------------------------------------------ */
@@ -1126,6 +1126,7 @@ static void rx_data(const uint8_t *f, unsigned len)
 	if (((f[0] >> 4) & 7) != 0) { /* only plain data and QoS data carry payload */
 		return;
 	}
+	sc.n_dataframes++;
 	const uint8_t *body = f + hdrlen;
 	unsigned blen = len - hdrlen;
 	if (f[1] & 0x40) {
@@ -1134,6 +1135,7 @@ static void rx_data(const uint8_t *f, unsigned len)
 		}
 		int n = ccmp_decrypt(&sc.wpa, f, hdrlen, body, blen, plain);
 		if (n < (int)LLC_LEN) {
+			sc.n_dec_fail++;
 			return;
 		}
 		body = plain;
@@ -1147,12 +1149,14 @@ static void rx_data(const uint8_t *f, unsigned len)
 	const uint8_t *pl = body + LLC_LEN;
 	unsigned plen = blen - LLC_LEN;
 	if (et == 0x888e) { /* EAPOL: the WPA2 handshake */
+		sc.n_eapol++;
 		if (!sc.rsn || sc.jstate < J_EAPOL) {
 			return;
 		}
 		static uint8_t reply[200];
 		size_t rl = 0;
 		unsigned ev = wpa_eapol(&sc.wpa, pl, plen, reply, &rl);
+		sc.n_eapol_bad += (ev & WPA_EV_BAD) != 0;
 		if (rl) {
 			/* message 4 and the group reply go out unencrypted: the key is not in use yet */
 			tx_data(sc.cur.bssid, 0x888e, reply, rl, false);
@@ -1362,7 +1366,20 @@ static bool wait_run(unsigned ms)
 	return sc.jstate == J_RUN;
 }
 
+static int join_inner(const struct cand *c, const char *pass);
+
 static int join(const struct cand *c, const char *pass)
+{
+	sc.n_dataframes = sc.n_eapol = sc.n_eapol_bad = sc.n_dec_fail = 0;
+	int rc = join_inner(c, pass);
+	ksnprintf(sc.diag, sizeof(sc.diag), "join: authed=%d assoc=%d status=%u data=%u eapol=%u bad=%u keyed=%d decfail=%u",
+	          sc.authed, sc.assoc_done, sc.assoc_status, sc.n_dataframes, sc.n_eapol, sc.n_eapol_bad,
+	          sc.keyed, sc.n_dec_fail);
+	kprintf("iwi: %s\n", sc.diag);
+	return rc;
+}
+
+static int join_inner(const struct cand *c, const char *pass)
 {
 	int rc;
 	sc.cur = *c;
