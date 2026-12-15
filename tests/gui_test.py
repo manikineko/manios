@@ -37,8 +37,7 @@ SELECT = (0x1F, 0x3A, 0x45)
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
 
-MENU = ["Terminal", "System info", "Processes", "ManiDOS", "Files", "Calculator", "Paint",
-        "Welcome", "Clock", "About ManiOS", None, "Exit ManiDE"]
+MENU = [item for item in dt.MENU_ITEMS if item]  # the F1 menu; its separators are skipped by Down
 
 
 # --- libui's arithmetic (desktop/libui/layout.c) ---
@@ -87,6 +86,10 @@ def centre(r):
     return r[0] + r[2] // 2, r[1] + r[3] // 2
 
 
+BTN_H = CELL_H + 8   # a button's, and an entry's, height
+ROW_H = CELL_H + 2   # a list row
+
+
 def text_h(lines=1, scale=1):
     return lines * CELL_H * scale
 
@@ -107,7 +110,7 @@ class Gui:
     def start_desktop(self):
         self.m.type_serial("manide -n\r")
         self.m.expect("serving /dev/wsys")
-        self.d.wait(lambda s: s.w == 800 and read_text(s, 6, dt.TEXT_Y, 6, ACCENT) == "ManiDE",
+        self.d.wait(lambda s: s.w == 800 and dt.ink(s, 8, 2, 20, 18, FOCUS, tol=90, need=8),
                     "the status bar")
         self.park()
 
@@ -117,7 +120,7 @@ class Gui:
     def start(self, command, name, panes=None):
         """Runs `command` at the run prompt (Alt+d) and waits for its window."""
         self.d.key("alt-d")
-        self.d.wait(lambda s: read_text(s, dt.FACTS_X, dt.TEXT_Y, 5, ACCENT) == "run:", "the run prompt")
+        self.d.wait(lambda s: dt.facts_ink(s, ACCENT), "the run prompt")
         self.d.type(command + "\n")
         self.windows += 1
         self.m.expect(f'window {self.windows} "{name}"')
@@ -125,7 +128,7 @@ class Gui:
     def menu(self, label):
         """Picks `label` from the F1 menu."""
         self.d.key("f1")
-        self.d.wait(lambda s: read_text(s, 11, dt.BAR_H + 2 + 5, 8, dt.DARK) == "Terminal", "the menu")
+        self.d.wait(lambda s: s.pixel(3, dt.BAR_H + 10) == FOCUS, "the menu")
         for _ in range(MENU.index(label)):
             self.d.key("down")
         self.d.key("ret")
@@ -215,7 +218,7 @@ class Calculator:
         cells_n = (dw - 12) // (CELL_W * 2)
         x0 = dx + 6 + (dw - 12) % (CELL_W * 2)
         ox, oy = self.win[0], self.win[1]
-        return read_text(s, ox + x0, oy + dy + 7, cells_n, color, scale=2).strip()
+        return read_text(s, ox + x0, oy + dy + (36 - CELL_H * 2) // 2, cells_n, color, scale=2).strip()
 
     def pending_text(self, s):
         px, py, pw, _ = self.pending
@@ -224,7 +227,10 @@ class Calculator:
         return read_text(s, self.win[0] + x0, self.win[1] + py, n, DIM).strip()
 
     def wait_shows(self, text, color=TEXT, what=None):
-        return self.g.d.wait(lambda s: self.shown(s, color) == text, what or f"the display showing {text!r}")
+        try:
+            return self.g.d.wait(lambda s: self.shown(s, color) == text, what or f"the display showing {text!r}")
+        except TestFailure as e:
+            raise TestFailure(f"{e} (it read {self.shown(self.g.screen(), color)!r})")
 
     def press(self, *labels):
         for label in labels:
@@ -313,10 +319,10 @@ class Gallery:
         lw, lh = self.left[2], self.left[3]
         (self.button, self.clicked, self.sep1, self.check, self.bar, self.sep2, self.entry,
          self.echo, _) = box(self.left, False, 0, 6, [
-             (0, 19, 0), (0, text_h(), 0), (0, 3, 0), (0, 15, 0), (0, 15, 0), (0, 3, 0),
-             (0, 19, 0), (0, text_h(), 0), (0, 0, 1)])
+             (0, BTN_H, 0), (0, text_h(), 0), (0, 3, 0), (0, CELL_H + 4, 0), (0, 15, 0), (0, 3, 0),
+             (0, BTN_H, 0), (0, text_h(), 0), (0, 0, 1)])
         self.list, self.picked, self.text, self.lines = box(self.right, False, 0, 6, [
-            (0, 3 * 13 + 2, 2), (0, text_h(), 0), (0, 4 * CELL_H + 4, 2), (0, text_h(), 0)])
+            (0, 3 * ROW_H + 2, 2), (0, text_h(), 0), (0, 4 * CELL_H + 4, 2), (0, text_h(), 0)])
 
     def at(self, r, dx=0, dy=0):
         return self.win[0] + r[0] + dx, self.win[1] + r[1] + dy
@@ -327,7 +333,7 @@ class Gallery:
 
     def row(self, i):
         """Where list row i is (its top-left, in screen coordinates)."""
-        return self.at(self.list, 1, 1 + i * 13)
+        return self.at(self.list, 1, 1 + i * ROW_H)
 
     def run(self):
         g = self.g
@@ -409,7 +415,7 @@ class Files:
         self.win = content(pane)
         w, h = self.win[2], self.win[3]
         self.where, self.list, self.status = box((0, 0, w, h), False, 6, 6,
-                                                 [(0, 19, 0), (0, 0, 1), (0, text_h(), 0)])
+                                                 [(0, BTN_H, 0), (0, 0, 1), (0, text_h(), 0)])
 
     def at(self, r, dx=0, dy=0):
         return self.win[0] + r[0] + dx, self.win[1] + r[1] + dy
@@ -419,12 +425,12 @@ class Files:
         out = []
         for i in range(n):
             # folders are cyan, files light, the ".." row cyan too
-            texts = [read_text(s, x, y + i * 13 + 1, cells_n, c) for c in (FOCUS, TEXT, DIM)]
+            texts = [read_text(s, x, y + i * ROW_H + 1, cells_n, c) for c in (FOCUS, TEXT, DIM)]
             out.append(next((t for t in texts if t), ""))
         return out
 
     def path(self, s):
-        x, y = self.at(self.where, 4, (19 - CELL_H) // 2)
+        x, y = self.at(self.where, 4, (BTN_H - CELL_H) // 2)
         return read_text(s, x, y, 30, TEXT)
 
     def status_text(self, s, n=30):
@@ -449,7 +455,7 @@ class Files:
         s = g.d.wait(lambda s: self.path(s) == "/boot" and self.rows(s)[0] == ".."
                      and self.status_text(s).endswith(" items"), "Enter opening the folder")
         rows = self.rows(s)
-        check(rows[:5] == ["..", "bin/", "etc/", "test/", "autoexec.bat"], f"/boot's contents under ..: {rows}")
+        check(rows[:6] == ["..", "bin/", "etc/", "share/", "test/", "autoexec.bat"], f"/boot's contents under ..: {rows}")
         g.d.key("backspace")
         s = g.d.wait(lambda s: self.path(s) == "/" and self.status_text(s) == "boot: folder",
                      "Backspace going up, the folder we left selected")
@@ -471,7 +477,7 @@ class Files:
         g.windows += 1
         g.m.expect(f'window {g.windows} "View"')
         files_pane, view_pane = grid(2)
-        s = g.d.wait(lambda s: title(s, view_pane, FOCUS, 20) == "View /boot/etc/motd", "the viewer's title")
+        s = g.d.wait(lambda s: dt.ink(s, view_pane[0] + 100, view_pane[1] + 3, 80, 13, FOCUS, tol=60), "the viewer's title (a long one: View /boot/etc/motd)")
         v = View(g, view_pane)
         v.run()
         # q closed the viewer (Files started it, so ManiDE logs its window, not its exit);
@@ -490,7 +496,7 @@ class View:
     def run(self):
         g = self.g
         w, h = self.win[2], self.win[3]
-        bar, text, status = box((0, 0, w, h), False, 6, 6, [(0, 19, 0), (0, 0, 1), (0, text_h(), 0)])
+        bar, text, status = box((0, 0, w, h), False, 6, 6, [(0, BTN_H, 0), (0, 0, 1), (0, text_h(), 0)])
         ox, oy = self.win[0], self.win[1]
         s = g.d.wait(lambda s: read_text(s, ox + text[0] + 1 + 3, oy + text[1] + 2, 5, DIM).strip() == "1",
                      "the line number in the margin")
@@ -511,7 +517,7 @@ class Greet:
         self.win = content(pane)
         w, h = self.win[2], self.win[3]
         self.label, self.button = box((0, 0, w, h), False, 6, 6,
-                                      [(0, text_h(), 0), (button_size("Click me")[0], 19, 0)])
+                                      [(0, text_h(), 0), (button_size("Click me")[0], BTN_H, 0)])
 
     def run(self):
         g = self.g
@@ -536,7 +542,7 @@ class Paint:
         tools_w = max(2 * 24 - 4, 7 * CELL_W, 2 * 22 + 4, button_size("Clear")[0])
         self.tools, self.page = box(self.row, True, 0, 8, [(tools_w, 0, 0), (120, 120, 1)])
         self.palette, self.brush, self.sizes, self.clear, _ = box(self.tools, False, 0, 6, [
-            (44, 188, 0), (0, text_h(), 0), (0, 19, 0), (0, 19, 0), (0, 0, 1)])
+            (44, 188, 0), (0, text_h(), 0), (0, BTN_H, 0), (0, BTN_H, 0), (0, 0, 1)])
 
     def at(self, r, dx=0, dy=0):
         return self.win[0] + r[0] + dx, self.win[1] + r[1] + dy

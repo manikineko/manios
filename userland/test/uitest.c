@@ -83,14 +83,14 @@ static void test_boxes(void)
 	struct ui_widget *entry = ui_entry(root, "", 10, NULL, NULL);
 	ui_update(ui);
 	check(rect_is(root->r, 0, 0, 200, 160), "the root fills the window");
-	check(rect_is(label->r, 6, 6, 188, 11), "a label: the root's padding, its width across, its text's height");
-	check(rect_is(button->r, 6, 23, 188, 19), "a button: text height plus 2 x 4, 6 below the label");
-	check(entry->r.y == 48 && entry->r.h == 19, "an entry follows with the spacing between");
+	check(rect_is(label->r, 6, 6, 188, GFX_CELL_H), "a label: the root's padding, its width across, its text's height");
+	check(rect_is(button->r, 6, 12 + GFX_CELL_H, 188, GFX_CELL_H + 8), "a button: text height plus 2 x 4, 6 below the label");
+	check(entry->r.y == 12 + GFX_CELL_H + GFX_CELL_H + 8 + 6 && entry->r.h == GFX_CELL_H + 8, "an entry follows with the spacing between");
 
 	ui_set_expand(entry, 1);
 	ui_update(ui);
 	check(entry->r.y + entry->r.h == 154, "an expanding child takes the room left, to the padding");
-	check(button->r.h == 19, "the others keep their size");
+	check(button->r.h == GFX_CELL_H + 8, "the others keep their size");
 
 	/* Two expanding children share the spare room by weight. */
 	struct ui *row_ui = ui_new(200, 40);
@@ -286,7 +286,7 @@ static void test_entry(void)
 		key(ui, 'a' + i % 26);
 	}
 	int cols = (entry->r.w - 8) / GFX_CELL_W, ty = entry->r.y + (entry->r.h - GFX_CELL_H) / 2;
-	check(cols == 30 && pixel(ui, entry->r.x + 4 + (cols - 1) * GFX_CELL_W, ty + 5) == ui_theme.accent,
+	check(cols == 25 && pixel(ui, entry->r.x + 4 + (cols - 1) * GFX_CELL_W, ty + 5) == ui_theme.accent,
 	      "the caret stays in view: the last column, once the line outgrows the entry");
 	key(ui, ZKT_KEY_HOME);
 	check(pixel(ui, entry->r.x + 4, ty + 5) == ui_theme.accent, "...and Home scrolls back to the start");
@@ -345,7 +345,7 @@ static void test_list(void)
 
 	/* Rows by mouse: row k is at 1 + k * ROW_H inside the border. */
 	ui_list_select(list, 0);
-	int y = list->r.y + 1 + 2 * 13 + 4;
+	int y = list->r.y + 1 + 2 * (GFX_CELL_H + 2) + 4;
 	click(ui, list->r.x + 20, y);
 	check(ui_list_selected(list) == 2, "a click selects the row under it");
 	sleep_ms(600);
@@ -353,8 +353,8 @@ static void test_list(void)
 	check(activated == 1, "two clicks far apart are not a double click");
 	click(ui, list->r.x + 20, y);
 	check(activated == 2, "two clicks close together are: the row is activated");
-	check(pixel(ui, list->r.x + 40, y) == ui_theme.select, "the selected row is drawn in the selection colour");
-	check(pixel(ui, list->r.x + 40, y + 13) == ui_theme.field, "...and the row below it is not");
+	check(pixel(ui, list->r.x + list->r.w / 2, y) == ui_theme.select, "the selected row is drawn in the selection colour");
+	check(pixel(ui, list->r.x + list->r.w / 2, y + GFX_CELL_H + 2) == ui_theme.field, "...and the row below it is not");
 	ui_list_clear(list);
 	check(ui_list_count(list) == 0 && ui_list_selected(list) == -1, "clearing empties it");
 	ui_free(ui);
@@ -390,7 +390,7 @@ static void test_text(void)
 	key(ui, ZKT_KEY_DOWN);
 	key(ui, ZKT_KEY_END);
 	check(ui_text_column(text) == 5, "a Tab stands for spaces up to a multiple of 4");
-	click(ui, text->r.x + 1 + 3 + 4 * GFX_CELL_W + 2, text->r.y + 2 + 11 + 3);
+	click(ui, text->r.x + 1 + 3 + 4 * GFX_CELL_W + 2, text->r.y + 2 + GFX_CELL_H + 3);
 	check(ui_text_line(text) == 1 && ui_text_column(text) == 4, "a click puts the caret on the character under it");
 	key(ui, '\t');
 	check(!strcmp(ui_get_text(text), "x\n\tz\n"), "Tab is not typed into the text (it moves the focus)");
@@ -414,7 +414,7 @@ static void test_text(void)
 	key(view, ZKT_KEY_DOWN);
 	check(ui_text_top(ro) == 2, "Down scrolls a line");
 	key(view, ZKT_KEY_PGDN);
-	check(ui_text_top(ro) > 5, "PgDn a page");
+	check(ui_text_top(ro) >= 5, "PgDn a page");
 	key(view, ZKT_KEY_END);
 	int last = ui_text_top(ro);
 	key(view, ZKT_KEY_DOWN);
@@ -446,13 +446,13 @@ static void test_progress_and_labels(void)
 	struct ui_widget *bar = ui_progress(root);
 	ui_set_size(bar, 100, 0);
 	ui_update(ui);
-	check(label->r.h == 22, "a two-line label is two lines high");
+	check(label->r.h == 2 * GFX_CELL_H, "a two-line label is two lines high");
 	ui_set_text(label, "just one");
 	ui_update(ui);
-	check(label->r.h == 11, "setting a label's text sets its size");
+	check(label->r.h == GFX_CELL_H, "setting a label's text sets its size");
 	ui_set_scale(label, 2);
 	ui_update(ui);
-	check(label->r.h == 22 && label->want_w == 8 * 12, "a label at scale 2 is twice the size each way");
+	check(label->r.h == 2 * GFX_CELL_H && label->want_w == 8 * GFX_CELL_W * 2, "a label at scale 2 is twice the size each way");
 	ui_set_progress(bar, 50, 100);
 	ui_update(ui);
 	int inner = bar->r.w - 2, half = inner / 2;

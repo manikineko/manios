@@ -52,20 +52,56 @@ MENU_ITEMS = ["Terminal", "NetSurf", "BabraiBrowser", "System info", "Processes"
               "Settings", "Lock screen", "Exit ManiDE"]
 
 
+RAW = []
+_SCALED = {}
+
+
+def scaled_glyphs(scale):
+    """The glyphs as libgfx draws them at `scale` >= 2: bilinear upsampling with the
+    edges tightened (desktop/libgfx/text.c), as sets of the pixels at least half covered."""
+    if scale in _SCALED:
+        return _SCALED[scale]
+    out = []
+    for alpha in RAW:
+        def sample(x, y):
+            return alpha.get((x, y), 0)
+        ink = set()
+        for dy in range(CELL_H * scale):
+            sy256 = ((dy * 2 + 1) * 128) // scale - 128
+            sy0 = sy256 >> 8
+            fy = sy256 - (sy0 << 8)
+            for dx in range(CELL_W * scale):
+                sx256 = ((dx * 2 + 1) * 128) // scale - 128
+                sx0 = sx256 >> 8
+                fx = sx256 - (sx0 << 8)
+                cov = (sample(sx0, sy0) * (256 - fx) * (256 - fy) + sample(sx0 + 1, sy0) * fx * (256 - fy)
+                       + sample(sx0, sy0 + 1) * (256 - fx) * fy + sample(sx0 + 1, sy0 + 1) * fx * fy) >> 16
+                cov = 0 if cov <= 48 else 255 if cov >= 192 else (cov - 48) * 255 // 144
+                if cov >= 128:
+                    ink.add((dx, dy))
+        out.append(ink)
+    _SCALED[scale] = out
+    return out
+
+
 def load_glyphs():
     """ManiDE's text is the anti-aliased 7x13 font (desktop/libgfx/font_aa.c). Its
     glyphs, as sets of the pixels that are at least half covered."""
     src = open(os.path.join(ROOT, "desktop", "libgfx", "font_aa.c")).read()
     table = []
+    RAW.clear()
     for block in re.findall(r"/\* 0x[0-9a-f]{2} '.*?' \*/\s*\{(.*?)\}", src, re.S):
         data = [int(v, 16) for v in re.findall(r"0x([0-9a-fA-F]{2})", block)]
         ink = set()
+        alpha = {}
         for y in range(CELL_H):
             for x in range(CELL_W):
                 byte = data[y * 4 + (x >> 1)]
                 nib = (byte & 15) if x & 1 else byte >> 4
+                alpha[(x, y)] = nib * 17
                 if nib >= 8:
                     ink.add((x, y))
+        RAW.append(alpha)
         table.append(ink)
     assert len(table) == 95, len(table)
     return table
@@ -87,9 +123,9 @@ def read_text(screen, x, y, cells, color, scale=1):
     for i in range(cells):
         cx = x + i * CELL_W * scale
         px = {}
-        for r in range(CELL_H):
-            for b in range(CELL_W):
-                X, Y = cx + b * scale, y + r * scale
+        for r in range(CELL_H * scale):
+            for b in range(CELL_W * scale):
+                X, Y = cx + b, y + r
                 if 0 <= X < screen.w and 0 <= Y < screen.h:
                     px[(b, r)] = screen.pixel(X, Y)
         if not px:
@@ -106,8 +142,8 @@ def read_text(screen, x, y, cells, color, scale=1):
             for pos, v in px.items():
                 if sum((v[k] - bg[k]) * d[k] for k in range(3)) * 2 >= norm:
                     ink.add(pos)
-        best, dist = "?", 7
-        for code, g in enumerate(GLYPHS):
+        best, dist = "?", 7 * scale * scale
+        for code, g in enumerate(GLYPHS if scale == 1 else scaled_glyphs(scale)):
             n = len(ink ^ g)
             if n < dist or (n == dist and best == "?"):
                 best, dist = chr(0x20 + code), n
