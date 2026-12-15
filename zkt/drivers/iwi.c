@@ -1,7 +1,10 @@
 /* Intel PRO/Wireless 2200BG and 2915ABG (the "ipw2200" family).
  *
- * Phase 1: bring the adapter up and scan for networks. Connecting comes
- * in the next phase, so connect() says it is not there yet.
+ * Scans, joins open and WPA2-PSK (CCMP) networks -- the 4-way handshake
+ * and the CCMP data path are in zkt/net/wpa.c -- and carries data as
+ * wlan0. Polled: a service thread empties the receive ring every few ms,
+ * because on some machines (the HP nx7010) the card's interrupt never
+ * arrives. Every join restarts the adapter and scans afresh.
  *
  * The adapter runs Intel's own firmware, which does the radio work
  * (scanning, joining); the host talks to it through a command ring, four

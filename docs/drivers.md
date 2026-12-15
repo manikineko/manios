@@ -63,6 +63,37 @@ ManiOS gives an address to the first card it finds; `cat /dev/net`
 (or `net` at `ZKT>`) shows the cards and their counters. Without `ip=` on the boot line
 the card asks a DHCP server for an address.
 
+## Wi-Fi (1.0)
+
+| Hardware | Interface | Driver |
+|---|---|---|
+| Intel PRO/Wireless 2200BG, 2915ABG (PCI 8086:4220, 4221, 4223, 4224; Centrino laptops such as the HP Compaq nx7010) | `wlan0` | `iwi.c` |
+
+It scans, joins open and WPA2-Personal (CCMP) networks and carries data
+as `wlan0`; DHCP moves to it once joined. WEP, WPA1/TKIP and WPA2-Enterprise
+are not supported. The driver polls the card (its interrupt does not
+arrive on some machines), and each join restarts the adapter and scans
+afresh, so a join takes several seconds.
+
+**The firmware is not included.** The adapter runs Intel's firmware, whose
+licence does not allow shipping it inside ManiOS. Take `iwi-bss` from
+OpenBSD's `iwi-firmware` package (Intel's 3.1, in OpenBSD's layout: the
+Linux `ipw2200-bss.fw` file is laid out differently: Settings says "the
+firmware file is not usable"),
+read its licence, and put it on a FAT disk as `manios/firmware/iwibss.fw`
+(the 8.3 name; `iwi-bss` works where long names do); the driver also
+looks in `/boot/firmware/`. The installer copies it from the install
+medium to the installed system.
+
+Use it from ManiDE's Settings (Network: Scan, pick a network, the
+passphrase, Connect) or `/dev/wifi`: reading it gives the state, the
+driver, the networks of the last scan and a note on how far a join got;
+writing `scan`, `connect NAME [PASSPHRASE]` (a space in the name as `\ `;
+64 hex digits are taken as the key itself) or `disconnect` controls it.
+A network connected to in Settings, or chosen in the installer, is saved
+as `manios/etc/wifi.cfg` (its WPA2 key, not the passphrase) and joined at
+each start. Without a supported card, `/dev/wifi` says so.
+
 ## Sound
 
 | Hardware | Device | Driver |

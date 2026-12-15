@@ -317,7 +317,7 @@ $(BUILD)/bootfs/etc/%: userland/etc/%
 	@mkdir -p $(dir $@)
 	cp $< $@
 
-$(NOTICES): tools/mknotices.py $(shell find third_party -name '*.[ch]')
+$(NOTICES): tools/mknotices.py $(shell find third_party -name '*.[ch]') zkt/drivers/iwi.c
 	@mkdir -p $(dir $@)
 	python3 tools/mknotices.py $@
 

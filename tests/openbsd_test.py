@@ -222,7 +222,10 @@ def notices_cases(kernel):
                 if NOTE not in source or header not in text:
                     raise TestFailure(f"{name}: its license header is not in {path}")
                 count += 1
-    print(f"PASS: /boot/etc/notices has the license headers of all {count} imported files")
+    if "Damien Bergamini" not in text or "follows another project's code" not in text:
+        raise TestFailure(f"the iwi driver's notice (it follows OpenBSD's iwi) is not in {path}")
+    print(f"PASS: /boot/etc/notices has the license headers of all {count} imported files"
+          " and the iwi driver's")
     return [("sum /boot/etc/notices",
              f"/boot/etc/notices: {len(data)} bytes, fnv1a {fnv1a(data):08x}\n"),
             ("head -n 1 /boot/etc/notices",
