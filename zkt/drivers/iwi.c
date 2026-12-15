@@ -201,8 +201,8 @@ static struct {
 	uintptr_t cmd_phys;
 	uint8_t *tx[4];
 	uintptr_t tx_phys[4];
-	uint8_t *rx;
-	uintptr_t rx_phys;
+	uint8_t *rx_page[RX_RING_COUNT / 2]; /* a page holds two 2 KB buffers */
+	uintptr_t rx_page_phys[RX_RING_COUNT / 2];
 	unsigned cmd_cur, cmd_next, cmd_queued, rx_cur;
 	volatile uint32_t pending; /* interrupt bits seen, not yet handled */
 	bool radio;
@@ -748,11 +748,20 @@ static int bring_up(void)
 
 	/* The rings, whose addresses the adapter is told after its microcode runs. */
 	sc.cmd = dma_alloc(CMD_RING_COUNT * sizeof(struct cmd_desc), false, &sc.cmd_phys);
-	for (int ac = 0; ac < 4; ac++) {
-		sc.tx[ac] = dma_alloc(TX_RING_COUNT * TX_DESC_BYTES, false, &sc.tx_phys[ac]);
+	/* Nothing is sent yet, so the four transmit rings share one block. */
+	sc.tx[0] = dma_alloc(TX_RING_COUNT * TX_DESC_BYTES, false, &sc.tx_phys[0]);
+	for (int ac = 1; ac < 4; ac++) {
+		sc.tx[ac] = sc.tx[0];
+		sc.tx_phys[ac] = sc.tx_phys[0];
 	}
-	sc.rx = dma_alloc(RX_RING_COUNT * RX_BUF_BYTES, false, &sc.rx_phys);
-	if (!sc.cmd || !sc.tx[0] || !sc.tx[1] || !sc.tx[2] || !sc.tx[3] || !sc.rx) {
+	int rx_got = 0;
+	for (int i = 0; i < RX_RING_COUNT / 2; i++) {
+		sc.rx_page[i] = dma_alloc(4096, false, &sc.rx_page_phys[i]);
+		rx_got += sc.rx_page[i] != 0;
+	}
+	if (!sc.cmd || !sc.tx[0] || rx_got != RX_RING_COUNT / 2) {
+		ksnprintf(sc.diag, sizeof(sc.diag), "alloc: cmd=%d tx=%d rx pages=%d of %d", sc.cmd != 0,
+		          sc.tx[0] != 0, rx_got, RX_RING_COUNT / 2);
 		kfree(file);
 		set_note("no memory for the rings");
 		return -ENOMEM;
@@ -773,7 +782,8 @@ static int bring_up(void)
 		csr_w(CSR_TX_WIDX(ac), 0);
 	}
 	for (int i = 0; i < RX_RING_COUNT; i++) {
-		csr_w(CSR_RX_BASE + (uint32_t)i * 4, (uint32_t)sc.rx_phys + (uint32_t)i * RX_BUF_BYTES);
+		csr_w(CSR_RX_BASE + (uint32_t)i * 4,
+		      (uint32_t)sc.rx_page_phys[i / 2] + (uint32_t)(i % 2) * RX_BUF_BYTES);
 	}
 	csr_w(CSR_RX_WIDX, RX_RING_COUNT - 1);
 	rc = load_firmware(fwmain, mainsz);
@@ -883,7 +893,7 @@ static void rx_poll(void)
 		return;
 	}
 	while (sc.rx_cur != hw) {
-		const uint8_t *buf = sc.rx + (size_t)sc.rx_cur * RX_BUF_BYTES;
+		const uint8_t *buf = sc.rx_page[sc.rx_cur / 2] + (size_t)(sc.rx_cur % 2) * RX_BUF_BYTES;
 		const struct hdr *h = (const struct hdr *)buf;
 		if (sc.nhdr < sizeof(sc.first_hdr_types)) {
 			sc.first_hdr_types[sc.nhdr++] = h->type;
