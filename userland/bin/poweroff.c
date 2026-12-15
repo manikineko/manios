@@ -1,17 +1,12 @@
-/* poweroff -- turns the machine off (ACPI, through /dev/power). */
-#include <errno.h>
-#include <manios.h>
-#include <stdio.h>
+/* poweroff -- stops the other processes, then turns the machine off (ACPI,
+ * through /dev/power). poweroff -f skips stopping them. */
+#include <power.h>
 #include <string.h>
 
-int main(void)
+int main(int argc, char **argv)
 {
-	int fd = open("/dev/power", OWRITE);
-	if (fd < 0 || write(fd, "off", 3) != 3) {
-		fprintf(stderr, "poweroff: %s\n",
-		        fd >= 0 && errno == ENODEV ? "this machine can't be turned off by ManiOS (no ACPI S5)"
-		                                   : strerror(errno));
-		return 1;
+	if (!(argc > 1 && !strcmp(argv[1], "-f"))) {
+		power_stop_others();
 	}
-	return 0;
+	return power_now(POWER_OFF, "poweroff");
 }

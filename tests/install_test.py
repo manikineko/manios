@@ -10,7 +10,7 @@ on QEMU's BIOS (SeaBIOS) -- no -kernel anywhere.
   - The installed disk boots on its own with the chosen command line,
     and can install itself on another disk.
   - The ISO written to a disk (a USB stick) boots; so does a disk read
-    with CHS calls (an old BIOS), and a 7 MiB machine (and a 6 MiB one refused).
+    with CHS calls (an old BIOS), and a 12 MiB machine (and a 10 MiB one refused).
   - A much bigger build (a 5 MiB file in its boot archive: a 7 MiB
     kernel) boots, with the file whole: the loader puts the boot area
     wherever the kernel ends (0.17.1).
@@ -284,16 +284,16 @@ class Install:
             m.close()
 
     def small_machine(self):
-        # The smallest machine ManiOS fits: 7 MiB since 0.19 (6 MiB until
-        # then). One MiB less, the loader says what it needs, and what
+        # The smallest machine ManiOS fits: 11 MiB now (the kernel and its boot
+        # archive grew: 7 MiB since 0.19, 6 MiB until then). One MiB less, the loader says what it needs, and what
         # the machine has (QEMU's BIOS keeps some of the top for itself).
-        m = boot(cdrom=self.iso, order="d", memory=7)
+        m = boot(cdrom=self.iso, order="d", memory=12)
         try:
             out = m.expect(SHELL_PROMPT, timeout=120)
             check("Milestone M13" in out, out[-800:])
         finally:
             m.close()
-        m = boot(cdrom=self.iso, order="d", memory=6)
+        m = boot(cdrom=self.iso, order="d", memory=10)
         try:
             said = m.expect(" KiB\r\n", timeout=60)
             has = re.search(r"not enough memory: ManiOS needs (\d+) MiB; this machine has (\d+)$", said)
@@ -384,7 +384,7 @@ def main():
             ("the installed disk boots with its command line, and installs a clone", t.disk_boots_and_clones),
             ("the ISO written to a disk (a USB stick) boots", t.usb_boots),
             ("a disk read with CHS calls, as on an old BIOS", t.chs_boots),
-            ("a 7 MiB machine boots the CD; a 6 MiB one is told why not", t.small_machine),
+            ("a 12 MiB machine boots the CD; a 10 MiB one is told why not", t.small_machine),
             ("a much bigger ManiOS (a 7 MiB kernel) boots, and the loader says what it needs",
              t.big_boots),
             ("the loader explains: too little memory, damage, a bad header, a bad load address, "

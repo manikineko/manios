@@ -12,7 +12,7 @@ not been tried on real hardware yet (see "What to expect", below).
 - An i386-compatible PC with a BIOS (not UEFI-only machines; on UEFI
   machines, turn on "legacy" or "CSM" boot). ZKT is built for the 386
   instruction set with no FPU instructions.
-- At least **7 MiB of memory** today (tested; 6 MiB until 0.18). What ManiOS needs grows
+- At least **11 MiB of memory** today (tested with 12; 7 MiB until 0.32, 6 MiB until 0.18). What ManiOS needs grows
   as ManiOS grows: the loader works it out -- its programs, up to where
   they end in memory, and 2 MiB to run in -- and says so if the machine
   has less.

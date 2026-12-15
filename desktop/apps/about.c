@@ -7,7 +7,7 @@
 #include <win.h>
 
 #define WIDTH 400
-#define HEIGHT 330
+#define HEIGHT 345
 #define BG     GFX_RGB(0x1E, 0x24, 0x30)
 #define AMBER  GFX_RGB(0xE0, 0x7A, 0x2E)
 #define LIGHT  GFX_RGB(0xE8, 0xE8, 0xE8)
@@ -28,6 +28,7 @@ static const char *const CREDITS[] = {
 	"Julia's Tech Spot - a lot of tech help making this OS",
 	"Windows Kid - visuals and sounds",
 	"Mihai - visuals",
+	"Claude (Anthropic), Meta Muse and Gemini - helped build it",
 };
 #define NCREDITS ((int)(sizeof(CREDITS) / sizeof(CREDITS[0])))
 

@@ -911,10 +911,21 @@ void settings_click(int x, int y)
 			lock_open();
 		}
 	} else if (D.set_tab == SET_SYSTEM) {
-		if (gfx_contains(set_reboot_rect(), x, y)) {
-			launch("/bin/reboot");
-		} else if (gfx_contains(set_poweroff_rect(), x, y)) {
-			launch("/bin/poweroff");
+		int want = gfx_contains(set_reboot_rect(), x, y) ? 1 : gfx_contains(set_poweroff_rect(), x, y) ? 2 : 0;
+		if (want && D.set_power_arm == want && uptime_ms() < D.set_power_until) {
+			/* the second click: close the desktop (with its chime), then do it */
+			D.exit_action = want == 1 ? "/bin/reboot" : "/bin/poweroff";
+			D.quit = true;
+		} else if (want) {
+			D.set_power_arm = want;
+			D.set_power_until = uptime_ms() + 5000;
+			strlcpy(D.set_status, want == 1 ? "Click Reboot again to confirm" : "Click Power Off again to confirm",
+			        sizeof(D.set_status));
+			damage_settings();
+		} else if (D.set_power_arm) {
+			D.set_power_arm = 0;
+			D.set_status[0] = '\0';
+			damage_settings();
 		}
 	}
 }
@@ -1202,8 +1213,8 @@ static void draw_tab_system(struct gfx_canvas *c, struct gfx_rect r)
 		ui_text(c, &ui_font_12, info.x + 104, ry, rows[i][1], C_TEXT);
 	}
 
-	draw_pill_btn(c, set_reboot_rect(), "Reboot", false, false);
-	draw_pill_btn(c, set_poweroff_rect(), "Power Off", false, true);
+	draw_pill_btn(c, set_reboot_rect(), D.set_power_arm == 1 ? "Restart?" : "Reboot", false, D.set_power_arm == 1);
+	draw_pill_btn(c, set_poweroff_rect(), D.set_power_arm == 2 ? "Shut down?" : "Power Off", false, true);
 }
 
 void draw_settings(struct gfx_canvas *c)

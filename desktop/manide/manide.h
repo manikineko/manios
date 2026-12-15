@@ -27,13 +27,13 @@
 #define EVENT_QUEUE 1024
 #define MIN_SIZE 16
 #define MD_ICON_SZ    16
-#define MD_ICON_COUNT 17
+#define MD_ICON_COUNT 18
 #define MD_ICON_START 0
 enum md_icon {
 	MD_ICON_ABOUT = 1, MD_ICON_BABRAI, MD_ICON_CALCULATOR, MD_ICON_CLOCK,
 	MD_ICON_EDITOR, MD_ICON_FILES, MD_ICON_LOCK, MD_ICON_MANIDOS,
 	MD_ICON_MANIWRITE, MD_ICON_NETSURF, MD_ICON_PAINT, MD_ICON_PROCESSES,
-	MD_ICON_SETTINGS, MD_ICON_SYSTEM_INFO, MD_ICON_TERMINAL, MD_ICON_WELCOME,
+	MD_ICON_SETTINGS, MD_ICON_SYSTEM_INFO, MD_ICON_TERMINAL, MD_ICON_WELCOME, MD_ICON_SOFTWARE,
 };
 #define MD_START_SZ   24
 #define PROMPT_MAX 60
@@ -135,6 +135,9 @@ struct desktop {
 	bool set_show_pass;
 	char set_pass[PASS_MAX + 1];
 	char set_status[48];
+	int set_power_arm;          /* 1: Reboot was clicked once, 2: Power Off */
+	uint32_t set_power_until;   /* ...and a second click before this (uptime ms) confirms it */
+	const char *exit_action;    /* run once ManiDE has closed and the chime has played */
 	int wifi_sel;
 	char wifi_pass[PASS_MAX + 1];
 };

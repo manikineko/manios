@@ -32,6 +32,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <manios.h>
+#include <auth.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -129,7 +130,8 @@ struct choices {
 	const struct profile *profile;
 	char packages[300];
 	char hostname[40];
-	char password[36];
+	char password[36];   /* the lock screen password (only ever stored as a hash) */
+	char rootpw[AUTH_PW_MAX + 1]; /* the root password; empty: none */
 	char net[48], dns[20];
 	char repo[160];
 	char extra[BA_CMDLINE_MAX]; /* KEY=VALUE words given as they are */
@@ -311,6 +313,18 @@ static int interactive(struct choices *c)
 	step(3, "host name");
 	ask("This machine's name", "manios", c->hostname, sizeof(c->hostname));
 	ask("Lock screen password", "manios", c->password, sizeof(c->password));
+	for (;;) {
+		char again[AUTH_PW_MAX + 1];
+		if (auth_read_secret("Root password (for pkg, sudo and servers; empty: none): ", c->rootpw,
+		                     sizeof(c->rootpw)) < 0 || !c->rootpw[0]) {
+			c->rootpw[0] = 0;
+			break;
+		}
+		if (auth_read_secret("Again: ", again, sizeof(again)) >= 0 && !strcmp(again, c->rootpw)) {
+			break;
+		}
+		printf("The two did not match.\n");
+	}
 
 	step(4, "disk");
 	printf("Hard disks:\n");
@@ -411,8 +425,17 @@ int main(int argc, char **argv)
 			}
 		} else if (!strcmp(o, "--hostname")) {
 			snprintf(c.hostname, sizeof(c.hostname), "%s", v);
-		} else if (!strcmp(o, "--password")) {
-			snprintf(c.password, sizeof(c.password), "%s", v);
+		} else if (!strcmp(o, "--lock-password-file") || !strcmp(o, "--root-password-file")) {
+			/* passwords never go on the command line: they are read from a file */
+			int root = o[2] == 'r';
+			char *dst = root ? c.rootpw : c.password;
+			size_t dn = root ? sizeof(c.rootpw) : sizeof(c.password);
+			FILE *pf = fopen(v, "r");
+			if (!pf || !fgets(dst, (int)dn, pf)) {
+				return fail("cannot read the password file", v);
+			}
+			fclose(pf);
+			dst[strcspn(dst, "\r\n")] = 0;
 		} else if (!strcmp(o, "--net")) {
 			snprintf(c.net, sizeof(c.net), "%s", v);
 		} else if (!strcmp(o, "--dns")) {
@@ -433,7 +456,7 @@ int main(int argc, char **argv)
 		        "usage: install [-y] DISK [KEY=VALUE...]\n"
 		        "       install [-y] --profile desktop|server|server-dos|custom [--pkg A,B]\n"
 		        "               [--hostname NAME] [--net dhcp|A.B.C.D/N[,GW]] [--dns A.B.C.D]\n"
-		        "               [--repo cd|URL] DISK [KEY=VALUE...]\n"
+		        "               [--repo cd|URL] [--lock-password-file F] [--root-password-file F] DISK [KEY=VALUE...]\n"
 		        "       install            (asks step by step)\n"
 		        "  DISK: a whole hard disk, such as ata0, sata0 or vd0 (see ls /dev)\n");
 		return 2;
@@ -606,13 +629,20 @@ int main(int argc, char **argv)
 			}
 			repo = "disk";
 		}
-		char cfg[768];
+		char cfg[1024];
 		int n = snprintf(cfg, sizeof(cfg),
 		                 "# ManiOS setup (install, 0.30.0): setup reads this at the first start.\r\n"
 		                 "profile=%s\r\npackages=%s\r\nrepo=%s\r\nfallback=http://manios.nl/repo\r\n",
 		                 c.profile->name, packages, repo);
 		if (c.password[0] && n > 0 && (size_t)n < sizeof(cfg)) {
-			n += snprintf(cfg + n, sizeof(cfg) - (size_t)n, "password=%s\r\n", c.password);
+			char h[AUTH_LINE_MAX];
+			auth_hash_password(c.password, h);
+			n += snprintf(cfg + n, sizeof(cfg) - (size_t)n, "lockhash=%s\r\n", h);
+		}
+		if (c.rootpw[0] && n > 0 && (size_t)n < sizeof(cfg)) {
+			char h[AUTH_LINE_MAX];
+			auth_hash_password(c.rootpw, h);
+			n += snprintf(cfg + n, sizeof(cfg) - (size_t)n, "roothash=%s\r\n", h);
 		}
 		name83("SETUP.CFG", files[0].name83);
 		files[0].data = (uint8_t *)cfg;

@@ -18,6 +18,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <manios.h>
+#include <auth.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,7 +26,7 @@
 #define FALLBACK "http://manios.nl/repo"
 #define BATCH 12 /* a command takes at most 16 arguments */
 
-static char profile[32], packages[512], repo[200], fallback[200] = FALLBACK, password[36];
+static char profile[32], packages[512], repo[200], fallback[200] = FALLBACK, lockhash[AUTH_LINE_MAX], roothash[AUTH_LINE_MAX];
 
 static int is_file(const char *p)
 {
@@ -69,8 +70,10 @@ static void read_cfg(const char *path)
 			snprintf(repo, sizeof(repo), "%s", eq);
 		} else if (!strcmp(line, "fallback")) {
 			snprintf(fallback, sizeof(fallback), "%s", eq);
-		} else if (!strcmp(line, "password")) {
-			snprintf(password, sizeof(password), "%s", eq);
+		} else if (!strcmp(line, "lockhash")) {
+			snprintf(lockhash, sizeof(lockhash), "%s", eq);
+		} else if (!strcmp(line, "roothash")) {
+			snprintf(roothash, sizeof(roothash), "%s", eq);
 		}
 	}
 	if (f) {
@@ -193,20 +196,31 @@ static int finish(const char *disk)
 	}
 	snprintf(p, sizeof(p), "/n/%s/home", disk);
 	mkdir(p, 0755);
-	if (password[0]) {
+	if (lockhash[0] || roothash[0]) {
 		snprintf(p, sizeof(p), "/n/%s/manios", disk);
 		mkdir(p, 0755);
 		snprintf(p, sizeof(p), "/n/%s/manios/etc", disk);
 		mkdir(p, 0755);
-		snprintf(p, sizeof(p), "/n/%s/manios/etc/manide.cfg", disk);
-		int pfd = open(p, OWRITE | O_CREAT | O_TRUNC);
-		if (pfd >= 0) {
-			char line[64];
-			int len = snprintf(line, sizeof(line), "password=%s\n", password);
-			if (len > 0) {
-				write(pfd, line, (size_t)len);
+		if (lockhash[0]) {
+			snprintf(p, sizeof(p), "/n/%s/manios/etc/manide.cfg", disk);
+			int pfd = open(p, OWRITE | O_CREAT | O_TRUNC);
+			if (pfd >= 0) {
+				char line[AUTH_LINE_MAX + 16];
+				int len = snprintf(line, sizeof(line), "passhash=%s\n", lockhash);
+				if (len > 0) {
+					write(pfd, line, (size_t)len);
+				}
+				close(pfd);
 			}
-			close(pfd);
+		}
+		if (roothash[0]) {
+			snprintf(p, sizeof(p), "/n/%s/manios/etc/root.pw", disk);
+			int pfd = open(p, OWRITE | O_CREAT | O_TRUNC);
+			if (pfd >= 0) {
+				write(pfd, roothash, strlen(roothash));
+				write(pfd, "\n", 1);
+				close(pfd);
+			}
 		}
 	}
 	if (failed) {

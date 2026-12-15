@@ -1,15 +1,12 @@
-/* reboot -- resets the machine (through /dev/power). */
-#include <errno.h>
-#include <manios.h>
-#include <stdio.h>
+/* reboot -- stops the other processes, then resets the machine (through
+ * /dev/power). reboot -f skips stopping them. */
+#include <power.h>
 #include <string.h>
 
-int main(void)
+int main(int argc, char **argv)
 {
-	int fd = open("/dev/power", OWRITE);
-	if (fd < 0 || write(fd, "reboot", 6) != 6) {
-		fprintf(stderr, "reboot: %s\n", strerror(errno));
-		return 1;
+	if (!(argc > 1 && !strcmp(argv[1], "-f"))) {
+		power_stop_others();
 	}
-	return 0;
+	return power_now(POWER_REBOOT, "reboot");
 }

@@ -37,6 +37,7 @@ const struct menu_item MENU[] = {
 	{ "Files", "files", MD_ICON_FILES },
 	{ "Calculator", "calc", MD_ICON_CALCULATOR },
 	{ "Paint", "paint", MD_ICON_PAINT },
+	{ "Software", "software", MD_ICON_SOFTWARE },
 	{ "Welcome", "welcome", MD_ICON_WELCOME },
 	{ "Clock", "clock", MD_ICON_CLOCK },
 	{ "About ManiOS", "about", MD_ICON_ABOUT },
@@ -546,5 +547,14 @@ int main(int argc, char **argv)
 		close(D.mouse);
 	}
 	say("bye");
+	if (D.exit_action) {
+		/* Restart / Power Off from Settings: the desktop is closed, the
+		 * chime has played; the command stops what is left and writes /dev/power. */
+		char *argv[] = { (char *)D.exit_action, NULL };
+		int pid = spawn(D.exit_action, argv);
+		if (pid > 0) {
+			wait(pid, NULL);
+		}
+	}
 	return 0;
 }
