@@ -9,6 +9,7 @@
  *   - Security:   change lock password (show/hide), lock-on-start toggle, Lock Now
  *   - System:     live host/kernel/display/memory/network/audio info + Reboot / Power Off
  */
+#include <errno.h>
 #include <auth.h>
 #include "manide.h"
 #include <dirent.h>
@@ -82,6 +83,23 @@ static void read_wifi_info(struct wifi_info *w)
 	}
 }
 
+/* Why a Wi-Fi command failed, from the negative errno wifi_cmd() returns. */
+static const char *wifi_fail_text(int rc)
+{
+	switch (-rc) {
+	case EACCES:
+		return "Passphrase too short (min 6)";
+	case ENOSYS:
+		return "This Wi-Fi driver can scan but cannot join networks yet";
+	case ENODEV:
+		return "No Wi-Fi driver for this adapter";
+	case ENOENT:
+		return "That network is gone: scan again";
+	default:
+		return "Could not connect";
+	}
+}
+
 static int wifi_cmd(const char *cmd)
 {
 	int fd = open("/dev/wifi", OWRITE);
@@ -89,8 +107,9 @@ static int wifi_cmd(const char *cmd)
 		return -1;
 	}
 	long n = write(fd, cmd, strlen(cmd));
+	int err = errno;
 	close(fd);
-	return n < 0 ? -1 : 0;
+	return n < 0 ? (err > 0 ? -err : -1) : 0;
 }
 
 struct accent_def {
@@ -701,13 +720,14 @@ static void wifi_connect_selected(void)
 	} else {
 		snprintf(cmd, sizeof(cmd), "connect %s", e->ssid);
 	}
-	if (wifi_cmd(cmd) == 0) {
+	int rc = wifi_cmd(cmd);
+	if (rc == 0) {
 		D.wifi_pass[0] = '\0';
 		snprintf(D.set_status, sizeof(D.set_status), "Connected to %s", e->ssid);
 		play_sound("notify.wav");
 		damage_bar();
 	} else {
-		strlcpy(D.set_status, "Passphrase too short (min 6)", sizeof(D.set_status));
+		strlcpy(D.set_status, wifi_fail_text(rc), sizeof(D.set_status));
 		play_sound("error.wav");
 	}
 	damage_settings();
