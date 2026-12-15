@@ -33,7 +33,7 @@
 #include "iwi.h"
 #include <stdbool.h>
 #include <stdint.h>
-#include "dma.h"
+#include "kpage.h"
 #include "heap.h"
 #include "io.h"
 #include "irq.h"
@@ -48,7 +48,7 @@
 #include "wifi.h"
 
 #define CMD_RING_COUNT 16
-#define TX_RING_COUNT  64
+#define TX_RING_COUNT  32 /* nothing is sent yet; 32 x 128 B is one page */
 #define RX_RING_COUNT  32
 #define RX_BUF_BYTES   2048
 #define TX_DESC_BYTES  128
@@ -467,7 +467,7 @@ static int load_firmware(const uint8_t *part, uint32_t size)
 		while (len > 0) {
 			uint32_t mlen = len < FW_CHUNK ? len : FW_CHUNK;
 			uintptr_t phys;
-			if (npages == FW_CHUNKS || !(pages[npages] = dma_alloc(FW_CHUNK, false, &phys))) {
+			if (npages == FW_CHUNKS || !(pages[npages] = kpage_alloc(&phys))) {
 				set_note("no DMA memory for the firmware");
 				rc = -ENOMEM;
 				break;
@@ -515,7 +515,7 @@ static int load_firmware(const uint8_t *part, uint32_t size)
 		}
 	}
 	while (npages) {
-		dma_free(pages[--npages], FW_CHUNK);
+		kpage_free(pages[--npages]);
 	}
 	return rc;
 }
@@ -747,16 +747,16 @@ static int bring_up(void)
 	const uint8_t *fwmain = ucode + ucodesz;
 
 	/* The rings, whose addresses the adapter is told after its microcode runs. */
-	sc.cmd = dma_alloc(CMD_RING_COUNT * sizeof(struct cmd_desc), false, &sc.cmd_phys);
+	sc.cmd = kpage_alloc(&sc.cmd_phys); /* 16 x 128 B: half a page */
 	/* Nothing is sent yet, so the four transmit rings share one block. */
-	sc.tx[0] = dma_alloc(TX_RING_COUNT * TX_DESC_BYTES, false, &sc.tx_phys[0]);
+	sc.tx[0] = kpage_alloc(&sc.tx_phys[0]); /* TX_RING_COUNT descriptors of 128 B: one page */
 	for (int ac = 1; ac < 4; ac++) {
 		sc.tx[ac] = sc.tx[0];
 		sc.tx_phys[ac] = sc.tx_phys[0];
 	}
 	int rx_got = 0;
 	for (int i = 0; i < RX_RING_COUNT / 2; i++) {
-		sc.rx_page[i] = dma_alloc(4096, false, &sc.rx_page_phys[i]);
+		sc.rx_page[i] = kpage_alloc(&sc.rx_page_phys[i]);
 		rx_got += sc.rx_page[i] != 0;
 	}
 	if (!sc.cmd || !sc.tx[0] || rx_got != RX_RING_COUNT / 2) {
