@@ -124,7 +124,8 @@ struct desktop {
 	int cfg_width, cfg_height;
 	bool sound_enabled;
 	bool lock_on_start;
-	char lock_pass[PASS_MAX + 1];
+	char lock_hash[160]; /* sha256:SALT:HASH of the lock password (1.0: no longer kept as typed) */
+	bool cfg_dirty;
 	bool locked;
 	char lock_input[PASS_MAX + 1];
 	char lock_error[32];

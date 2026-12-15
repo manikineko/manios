@@ -33,6 +33,7 @@
  *
  * Names on disk are 8.3 (ManiOS writes FAT 8.3 names): package names are
  * at most 8 characters, and the repository builder checks every file. */
+#include <auth.h>
 #include <ed25519.h>
 #include <errno.h>
 #include <http.h>
@@ -1139,6 +1140,13 @@ int main(int argc, char **argv)
 		usage();
 	}
 	const char *cmd = argv[i++];
+	/* changing what is installed asks for the root password, when there is one (sudo
+	 * gives the 5 minutes after it); looking, searching and updating the list do not */
+	if ((!strcmp(cmd, "install") || !strcmp(cmd, "remove") || !strcmp(cmd, "upgrade"))
+	    && auth_require("change installed software") < 0) {
+		fprintf(stderr, "pkg: not allowed without the root password\n");
+		return 1;
+	}
 	find_root();
 	root_dirs();
 	if (!repo_given) {

@@ -9,6 +9,7 @@
  *   - Security:   change lock password (show/hide), lock-on-start toggle, Lock Now
  *   - System:     live host/kernel/display/memory/network/audio info + Reboot / Power Off
  */
+#include <auth.h>
 #include "manide.h"
 #include <dirent.h>
 #include <manios.h>
@@ -200,8 +201,12 @@ static void apply_cfg_file(const char *path)
 		return;
 	}
 	for (char *line = strtok(buf, "\r\n"); line; line = strtok(NULL, "\r\n")) {
-		if (!strncmp(line, "password=", 9) && line[9]) {
-			strlcpy(D.lock_pass, line + 9, sizeof(D.lock_pass));
+		if (!strncmp(line, "passhash=sha256:", 16)) {
+			strlcpy(D.lock_hash, line + 9, sizeof(D.lock_hash));
+		} else if (!strncmp(line, "password=", 9) && line[9]) {
+			/* before 1.0 the password was kept as it was typed: keep it as a hash from now on */
+			auth_hash_password(line + 9, D.lock_hash);
+			D.cfg_dirty = true;
 		} else if (!strncmp(line, "wallpaper=", 10)) {
 			for (int i = 0; i < WP_COUNT; i++) {
 				if (!strcmp(line + 10, WP_KEYS[i])) {
@@ -238,9 +243,11 @@ static void apply_cfg_file(const char *path)
 	}
 }
 
+static void config_save(void);
+
 void config_load(void)
 {
-	strlcpy(D.lock_pass, "manios", sizeof(D.lock_pass));
+	auth_hash_password("manios", D.lock_hash); /* until one is set: "manios" */
 	D.wp_choice = WP_CAT;
 	D.accent_choice = ACC_CYAN;
 	D.sound_enabled = true;
@@ -255,6 +262,10 @@ void config_load(void)
 	}
 	if (d) {
 		closedir(d);
+	}
+	if (D.cfg_dirty) { /* a pre-1.0 file with the password in clear text: rewrite it hashed */
+		D.cfg_dirty = false;
+		config_save();
 	}
 }
 
@@ -273,11 +284,11 @@ static void config_save(void)
 		snprintf(p, sizeof(p), "%s/manide.cfg", dir);
 		int fd = open(p, OWRITE | O_CREAT | O_TRUNC);
 		if (fd >= 0) {
-			char out[320];
+			char out[400];
 			int len = snprintf(out, sizeof(out),
-			                   "password=%s\nwallpaper=%s\naccent=%d\nsound=%d\n"
+			                   "passhash=%s\nwallpaper=%s\naccent=%d\nsound=%d\n"
 			                   "lock_on_start=%d\nlayout=%d\nresolution=%dx%d\n",
-			                   D.lock_pass, WP_KEYS[D.wp_choice], D.accent_choice,
+			                   D.lock_hash, WP_KEYS[D.wp_choice], D.accent_choice,
 			                   D.sound_enabled ? 1 : 0, D.lock_on_start ? 1 : 0,
 			                   (int)D.wss[D.ws].layout, D.width, D.height);
 			if (len > 0) {
@@ -363,7 +374,7 @@ void lock_open(void)
 
 static void lock_submit(void)
 {
-	if (!strcmp(D.lock_input, D.lock_pass)) {
+	if (auth_check_line(D.lock_hash, D.lock_input)) {
 		D.locked = false;
 		D.lock_input[0] = '\0';
 		D.lock_error[0] = '\0';
@@ -648,7 +659,7 @@ void settings_open(void)
 	D.menu_open = false;
 	D.prompt_open = false;
 	D.settings_open = true;
-	strlcpy(D.set_pass, D.lock_pass, sizeof(D.set_pass));
+	D.set_pass[0] = '\0'; /* the password is kept as a hash: type a new one to change it */
 	D.set_status[0] = '\0';
 	damage_settings();
 }
@@ -665,7 +676,8 @@ static void settings_save_pass(void)
 		strlcpy(D.set_status, "Password cannot be empty", sizeof(D.set_status));
 		play_sound("error.wav");
 	} else {
-		strlcpy(D.lock_pass, D.set_pass, sizeof(D.lock_pass));
+		auth_hash_password(D.set_pass, D.lock_hash);
+		D.set_pass[0] = '\0';
 		config_save();
 		strlcpy(D.set_status, "Lock password saved", sizeof(D.set_status));
 		play_sound("notify.wav");
