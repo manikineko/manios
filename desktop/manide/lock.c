@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wpapsk.h>
 
 #define KEY_ESCAPE 0x1B
 #define KEY_TAB '\t'
@@ -351,6 +352,45 @@ static void config_save(void)
 			if (len > 0) {
 				write(fd, out, (size_t)len);
 			}
+			close(fd);
+			break;
+		}
+	}
+	if (d) {
+		closedir(d);
+	}
+}
+
+/* The network joined here is kept for the next start (setup joins it):
+ * manios/etc/wifi.cfg on the first disk that has manios/etc, with the
+ * network's key, never the passphrase. NULL ssid: forgotten. */
+static void wifi_remember(const char *ssid, const char *psk)
+{
+	DIR *d = opendir("/n");
+	struct dirent *e;
+	while (d && (e = readdir(d))) {
+		char dir[128], p[144];
+		snprintf(dir, sizeof(dir), "/n/%s/manios/etc", e->d_name);
+		int dfd = open(dir, OREAD);
+		if (dfd < 0) {
+			continue;
+		}
+		close(dfd);
+		snprintf(p, sizeof(p), "%s/wifi.cfg", dir);
+		if (!ssid) {
+			unlink(p);
+			continue;
+		}
+		int fd = open(p, OWRITE | O_CREAT | O_TRUNC);
+		if (fd >= 0) {
+			char out[200];
+			int len = snprintf(out, sizeof(out),
+			                   "# The Wi-Fi network joined at each start (setup); psk is its WPA2 key.\n"
+			                   "ssid=%s\npsk=%s\n", ssid, psk);
+			if (len > 0) {
+				write(fd, out, (size_t)len);
+			}
+			memset(out, 0, sizeof(out));
 			close(fd);
 			break;
 		}
@@ -769,15 +809,21 @@ static void wifi_connect_selected(void)
 	int rc = wifi_cmd(cmd);
 	memset(cmd, 0, sizeof(cmd));
 	if (rc == 0) {
-		D.wifi_pass[0] = '\0';
+		D.wifi_join_psk[0] = '\0';
+		if (e->secure) {
+			wpa_psk_hex(D.wifi_pass, e->ssid, D.wifi_join_psk);
+		}
+		memset(D.wifi_pass, 0, sizeof(D.wifi_pass));
+		strlcpy(D.wifi_join_ssid, e->ssid, sizeof(D.wifi_join_ssid));
 		read_wifi_info(&w);
 		if (w.connecting) { /* a real adapter: the join goes on in the kernel */
 			D.wifi_joining = true;
-			strlcpy(D.wifi_join_ssid, e->ssid, sizeof(D.wifi_join_ssid));
 			D.wifi_poll_at = uptime_ms() + 400;
 			snprintf(D.set_status, sizeof(D.set_status), "Connecting to %s...", e->ssid);
 		} else {
 			snprintf(D.set_status, sizeof(D.set_status), "Connected to %s", e->ssid);
+			wifi_remember(D.wifi_join_ssid, D.wifi_join_psk);
+			memset(D.wifi_join_psk, 0, sizeof(D.wifi_join_psk));
 			play_sound("notify.wav");
 			damage_bar();
 		}
@@ -807,11 +853,13 @@ void settings_tick(void)
 	D.wifi_joining = false;
 	if (w.connected) {
 		snprintf(D.set_status, sizeof(D.set_status), "Connected to %s", w.ssid);
+		wifi_remember(D.wifi_join_ssid, D.wifi_join_psk);
 		play_sound("notify.wav");
 	} else {
 		strlcpy(D.set_status, wifi_join_fail_text(w.error), sizeof(D.set_status));
 		play_sound("error.wav");
 	}
+	memset(D.wifi_join_psk, 0, sizeof(D.wifi_join_psk));
 	damage_bar();
 	if (D.settings_open) {
 		damage_settings();
@@ -979,7 +1027,10 @@ void settings_click(int x, int y)
 		}
 		if (gfx_contains(set_wifi_disc_rect(), x, y)) {
 			int rc = wifi_cmd("disconnect");
-			strlcpy(D.set_status, rc == -EBUSY ? wifi_fail_text(rc) : "Wi-Fi disconnected",
+			if (rc != -EBUSY) {
+				wifi_remember(NULL, NULL); /* not joined at the next start either */
+			}
+			strlcpy(D.set_status, rc == -EBUSY ? wifi_fail_text(rc) : "Wi-Fi disconnected and forgotten",
 			        sizeof(D.set_status));
 			damage_bar();
 			damage_settings();

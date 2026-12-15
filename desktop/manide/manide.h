@@ -148,6 +148,7 @@ struct desktop {
 	char wifi_pass[PASS_MAX + 1];
 	bool wifi_joining;      /* a background join was started; Settings follows it */
 	char wifi_join_ssid[33];
+	char wifi_join_psk[65]; /* its key (not the passphrase): saved once joined */
 	uint32_t wifi_poll_at;  /* uptime ms of the next look at /dev/wifi */
 };
 
