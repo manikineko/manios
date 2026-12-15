@@ -55,6 +55,13 @@ DOS programs draw an 80x25 text screen. In ManiDE, give the terminal the
 whole screen first (Alt+Space switches to the full-screen layout), or
 their output does not fit the small tile.
 
+## The root password (1.0 Preview)
+
+Once `passwd` has set a root password, `pkg install`, `remove` and `upgrade` ask for it
+(`sudo pkg ...` asks once for five minutes); `update`, `list`, `search` and `info`
+do not. It is advisory: see the 1.0 Preview notes. The **Software** app in ManiDE
+asks the same way.
+
 ## Trust
 
 ManiOS has no TLS, so `pkg` uses plain HTTP and believes nothing because

@@ -41,14 +41,14 @@ def main():
     work = tempfile.mkdtemp(prefix="zkt-ota-")
     repo = os.path.join(work, "repo")
     os.makedirs(os.path.join(repo, "os"))
-    full = image(os.path.join(build, "manios.bin"), "1.0.1")
-    base = image(os.path.join(build, "base", "manios-base.bin"), "1.0.1")
+    full = image(os.path.join(build, "manios.bin"), "1.0.9")
+    base = image(os.path.join(build, "base", "manios-base.bin"), "1.0.9")
 
     def publish(full_img, base_img, sha_of=None, sign=True):
         lines = []
-        for kind, name, img in (("full", "manios-1.0.1.bin", full_img), ("base", "manios-base-1.0.1.bin", base_img)):
+        for kind, name, img in (("full", "manios-1.0.9.bin", full_img), ("base", "manios-base-1.0.9.bin", base_img)):
             open(os.path.join(repo, "os", name), "wb").write(img)
-            lines.append(f"os 1.0.1 {kind} os/{name} {len(img)} {(sha_of or hashlib.sha256(img).hexdigest())}")
+            lines.append(f"os 1.0.9 {kind} os/{name} {len(img)} {(sha_of or hashlib.sha256(img).hexdigest())}")
         txt = ("# test\n" + "\n".join(lines) + "\n").encode()
         open(os.path.join(repo, "os", "os.txt"), "wb").write(txt)
         sig = key.sign(txt).signature if sign else bytes(64)
@@ -67,6 +67,7 @@ def main():
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     url = f"http://10.0.2.2:{PORT}"
 
+    ver = open(os.path.join(HERE, "..", "VERSION")).read().strip()
     iso = os.path.join(build, "manios.iso")
     disk = blank(os.path.join(work, "big.img"), 256)
     small = blank(os.path.join(work, "small.img"), 32)
@@ -131,7 +132,7 @@ def main():
 
         def check():
             sh(m, f"osupdate -u {url} check", "an update is available")
-        step("osupdate check sees 1.0.1", check)
+        step("osupdate check sees 1.0.9", check)
 
         def bad_sha():
             publish(full, base, sha_of="0" * 64)
@@ -168,16 +169,16 @@ def main():
     try:
         def new_runs():
             out = sh(m, "osupdate status")
-            if "ManiOS 1.0.1" not in out or "version 0.32.0" not in out:
+            if "ManiOS 1.0.9" not in out or f"version {ver}" not in out:
                 raise TestFailure(out)
-        step("after the restart: 1.0.1 runs, 0.32.0 is in the other slot", new_runs)
+        step("after the restart: 1.0.9 runs, the old version is in the other slot", new_runs)
 
         def uptodate():
             sh(m, f"osupdate -u {url} install", "Nothing to do")
         step("osupdate install again: nothing to do", uptodate)
 
         def rollback():
-            sh(m, "osupdate rollback", "the next start is ManiOS 0.32.0")
+            sh(m, "osupdate rollback", f"the next start is ManiOS {ver}")
         step("osupdate rollback", rollback)
     finally:
         off(m)
@@ -186,9 +187,9 @@ def main():
     try:
         def back():
             out = sh(m, "osupdate status")
-            if "ManiOS 0.32.0" not in out or "version 1.0.1" not in out:
+            if f"ManiOS {ver}" not in out or "version 1.0.9" not in out:
                 raise TestFailure(out)
-        step("after rollback: 0.32.0 runs again", back)
+        step("after rollback: the old version runs again", back)
     finally:
         off(m)
 

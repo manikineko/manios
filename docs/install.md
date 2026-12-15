@@ -310,3 +310,13 @@ BIOSes without the LBA extensions) is tested with a build that pretends
 the extensions are missing. If you try it on an old machine, a report of
 what happened -- the machine, the BIOS date, and the last line on the
 screen -- is very welcome as an issue.
+
+## Passwords, the graphical installer, and updates (1.0 Preview)
+
+- `install` asks for a root password (empty: none) and the lock screen password; both
+  are stored only as hashes (`manios/etc/root.pw`, `manide.cfg`). Never on a command
+  line: use the prompts, `--root-password-file F`, `--lock-password-file F`, or
+  `--passwords-stdin` (two lines: root, lock).
+- **Install ManiOS** in ManiDE does the same with buttons.
+- A disk of 128 MiB or more gets two 16 MiB system slots; `osupdate` uses the spare
+  one for safe over-the-air updates (`osupdate check`, `install`, `rollback`).

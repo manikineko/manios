@@ -44,7 +44,7 @@ static void draw(struct win *w)
 	int y = w->height > HEIGHT ? (w->height - HEIGHT) / 2 : 0;
 	gfx_fill(c, (struct gfx_rect){ x + 16, y + 16, 22, 22 }, AMBER);
 	gfx_text(c, x + 48, y + 16, "ManiOS", LIGHT, 2);
-	gfx_text(c, x + 48 + gfx_text_width("ManiOS", 2) + 10, y + 27, "version " MANIOS_VERSION, DIM, 1);
+	gfx_text(c, x + 48 + gfx_text_width("ManiOS", 2) + 10, y + 27, "version " MANIOS_VERSION " Preview", DIM, 1);
 	gfx_text(c, x + 16, y + 48, "Kernel: ZKT (ZygKernel Technology)", AMBER, 1);
 	for (int i = 0; i < 4; i++) {
 		gfx_text(c, x + 16, y + 68 + i * GFX_CELL_H, LINES[i], LIGHT, 1);

@@ -238,6 +238,11 @@ tests/        boot smoke tests, console, network, graphics, desktop, ManiDOS,
 build/        build output (git-ignored); dist/: release files (git-ignored)
 ```
 
+## 1.0 Preview
+
+Root password and `sudo`, the **Software** and **Install ManiOS** apps, `osupdate` (OTA), and
+`shutdown`: see [`docs/releases/1.0.0-preview.md`](docs/releases/1.0.0-preview.md).
+
 ## Read next
 
 - [`docs/FOUNDING-PROPOSAL.md`](docs/FOUNDING-PROPOSAL.md) — architecture,
