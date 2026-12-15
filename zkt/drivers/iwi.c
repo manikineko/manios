@@ -34,6 +34,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "dma.h"
+#include "heap.h"
 #include "io.h"
 #include "irq.h"
 #include "kerrno.h"
@@ -439,73 +440,84 @@ static bool wait_bits(uint32_t bits, unsigned ms)
 	return (sc.pending & bits) != 0;
 }
 
-/* The command blocks that make the adapter read a firmware part by DMA. */
+#define FW_CHUNK    4096u /* one page of DMA memory per command block */
+#define FW_CHUNKS   128
+
+/* The command blocks that make the adapter read a firmware part by DMA.
+ * The part is copied page by page into DMA pages (a block per page), as
+ * the machine may have no 100 KB of contiguous memory below 16 MiB. */
 static int load_firmware(const uint8_t *part, uint32_t size)
 {
-	uintptr_t phys;
-	uint8_t *buf = dma_alloc(size, false, &phys);
-	if (!buf) {
-		set_note("no memory for the firmware");
-		return -ENOMEM;
-	}
-	memcpy(buf, part, size);
+	void *pages[FW_CHUNKS];
+	unsigned npages = 0;
+	int rc = 0;
+	const uint8_t *p = part, *end = part + size;
+
 	mem_w4(0x3000a0, 0x27000);
-	uint32_t src = (uint32_t)phys;
-	const uint8_t *p = buf, *end = buf + size;
 	csr_w(CSR_AUTOINC_ADDR, 0x27000);
-	while (p < end) {
+	while (p + 8 <= end && !rc) {
 		uint32_t dst = le32(p);
-		p += 4;
-		src += 4;
-		uint32_t len = le32(p);
-		p += 4;
-		src += 4;
+		uint32_t len = le32(p + 4);
+		p += 8;
 		if (len > (uint32_t)(end - p)) {
-			dma_free(buf, size);
 			set_note("firmware file is damaged");
-			return -EINVAL;
+			rc = -EINVAL;
+			break;
 		}
-		p += len;
 		while (len > 0) {
-			uint32_t mlen = len < CB_MAXDATALEN ? len : CB_MAXDATALEN;
+			uint32_t mlen = len < FW_CHUNK ? len : FW_CHUNK;
+			uintptr_t phys;
+			if (npages == FW_CHUNKS || !(pages[npages] = dma_alloc(FW_CHUNK, false, &phys))) {
+				set_note("no DMA memory for the firmware");
+				rc = -ENOMEM;
+				break;
+			}
+			memcpy(pages[npages], p, mlen);
+			npages++;
+			uint32_t src = (uint32_t)phys;
 			uint32_t ctl = CB_DEFAULT_CTL | mlen;
 			csr_w(CSR_AUTOINC_DATA, ctl);
 			csr_w(CSR_AUTOINC_DATA, src);
 			csr_w(CSR_AUTOINC_DATA, dst);
 			csr_w(CSR_AUTOINC_DATA, ctl ^ src ^ dst);
-			src += mlen;
+			p += mlen;
 			dst += mlen;
 			len -= mlen;
 		}
 	}
-	uint32_t sentinel = csr_r(CSR_AUTOINC_ADDR);
-	csr_w(CSR_AUTOINC_DATA, 0);
-	csr_w(CSR_RST, csr_r(CSR_RST) & ~(RST_MASTER_DISABLED | RST_STOP_MASTER));
-	mem_w4(0x3000a4, 0x540100);
-	int i;
-	for (i = 0; i < 400; i++) {
-		if (mem_r4(0x3000d0) >= sentinel) {
-			break;
+	if (rc == 0) {
+		uint32_t sentinel = csr_r(CSR_AUTOINC_ADDR);
+		csr_w(CSR_AUTOINC_DATA, 0);
+		csr_w(CSR_RST, csr_r(CSR_RST) & ~(RST_MASTER_DISABLED | RST_STOP_MASTER));
+		mem_w4(0x3000a4, 0x540100);
+		int i;
+		for (i = 0; i < 400; i++) {
+			if (mem_r4(0x3000d0) >= sentinel) {
+				break;
+			}
+			udelay(100);
 		}
-		udelay(100);
+		if (i == 400) {
+			set_note("firmware blocks were not processed");
+			rc = -ETIMEDOUT;
+		}
 	}
-	if (i == 400) {
-		dma_free(buf, size);
-		set_note("firmware blocks were not processed");
-		return -ETIMEDOUT;
+	if (rc == 0) {
+		mem_w4(0x3000a4, 0x540c00);
+		sc.pending = 0;
+		csr_w(CSR_INTR_MASK, INTR_MASK);
+		csr_w(CSR_RST, 0);
+		csr_w(CSR_CTL, csr_r(CSR_CTL) | CTL_ALLOW_STANDBY);
+		bool ok = wait_bits(INTR_FW_INITED | INTR_FATAL_ERROR, 1000);
+		if (!ok || (sc.pending & INTR_FATAL_ERROR)) {
+			set_note("firmware did not initialize");
+			rc = -ETIMEDOUT;
+		}
 	}
-	mem_w4(0x3000a4, 0x540c00);
-	sc.pending = 0;
-	csr_w(CSR_INTR_MASK, INTR_MASK);
-	csr_w(CSR_RST, 0);
-	csr_w(CSR_CTL, csr_r(CSR_CTL) | CTL_ALLOW_STANDBY);
-	bool ok = wait_bits(INTR_FW_INITED | INTR_FATAL_ERROR, 1000);
-	dma_free(buf, size);
-	if (!ok || (sc.pending & INTR_FATAL_ERROR)) {
-		set_note("firmware did not initialize");
-		return -ETIMEDOUT;
+	while (npages) {
+		dma_free(pages[--npages], FW_CHUNK);
 	}
-	return 0;
+	return rc;
 }
 
 /* --- reading the firmware file --------------------------------------- */
@@ -711,14 +723,14 @@ static int bring_up(void)
 		sc.mac[i * 2 + 1] = (uint8_t)(w >> 8);
 	}
 
-	uint8_t *file = dma_alloc(FW_MAX_BYTES, false, &(uintptr_t){ 0 });
+	uint8_t *file = kmalloc(FW_MAX_BYTES);
 	if (!file) {
 		set_note("no memory for the firmware file");
 		return -ENOMEM;
 	}
 	int n = find_firmware(file, FW_MAX_BYTES);
 	if (n < (int)sizeof(struct fw_hdr)) {
-		dma_free(file, FW_MAX_BYTES);
+		kfree(file);
 		set_note("no firmware: put iwibss.fw in manios/firmware/");
 		return -ENOENT;
 	}
@@ -726,7 +738,7 @@ static int bring_up(void)
 	uint32_t bootsz = h->bootsz, ucodesz = h->ucodesz, mainsz = h->mainsz;
 	if (h->vermaj < 3 || !bootsz || !ucodesz || !mainsz
 	    || (uint64_t)sizeof(*h) + bootsz + ucodesz + mainsz > (uint64_t)n) {
-		dma_free(file, FW_MAX_BYTES);
+		kfree(file);
 		set_note("the firmware file is not usable");
 		return -EINVAL;
 	}
@@ -741,14 +753,14 @@ static int bring_up(void)
 	}
 	sc.rx = dma_alloc(RX_RING_COUNT * RX_BUF_BYTES, false, &sc.rx_phys);
 	if (!sc.cmd || !sc.tx[0] || !sc.tx[1] || !sc.tx[2] || !sc.tx[3] || !sc.rx) {
-		dma_free(file, FW_MAX_BYTES);
+		kfree(file);
 		set_note("no memory for the rings");
 		return -ENOMEM;
 	}
 	sc.cmd_cur = sc.cmd_next = sc.cmd_queued = sc.rx_cur = 0;
 
 	if ((rc = load_firmware(boot, bootsz)) != 0 || (rc = load_ucode(ucode, ucodesz)) != 0) {
-		dma_free(file, FW_MAX_BYTES);
+		kfree(file);
 		return rc;
 	}
 	stop_master();
@@ -765,7 +777,7 @@ static int bring_up(void)
 	}
 	csr_w(CSR_RX_WIDX, RX_RING_COUNT - 1);
 	rc = load_firmware(fwmain, mainsz);
-	dma_free(file, FW_MAX_BYTES);
+	kfree(file);
 	if (rc != 0) {
 		return rc;
 	}
