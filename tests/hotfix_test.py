@@ -48,6 +48,10 @@ def main():
         print("PASS: /dev/volume", flush=True)
         run_command(m, "serial", "cat /dev/wifi", ["state disconnected"])
         print("PASS: /dev/wifi", flush=True)
+        run_command(m, "serial", "cat /dev/wifi", ["net Office\\ Corp WPA2"])
+        run_command(m, "serial", "echo 'connect Office\\ Corp secret123' > /dev/wifi", [])
+        run_command(m, "serial", "cat /dev/wifi", ["state connected", "ssid Office Corp"])
+        print("PASS: a network name with a space is listed and joined", flush=True)
     except (TestFailure, OSError) as e:
         print(f"FAIL: {e}", flush=True)
         return 1

@@ -23,7 +23,7 @@ static struct wifi_bss nets[WIFI_MAX_NETS] = {
 	{ "ManiOS-5G",   true,  94, 36, 3 },
 	{ "Home-WiFi",   true,  81,  6, 3 },
 	{ "Cafe-Guest",  false, 68,  1, 0 },
-	{ "Office-Corp", true,  52, 11, 3 },
+	{ "Office Corp", true,  52, 11, 3 },
 };
 static int net_count = 4;
 
@@ -137,6 +137,20 @@ static void do_disconnect(void)
 	cur_channel = 0;
 }
 
+/* A name in a "net" line or a connect command: a space (or backslash)
+ * in it is written "\\ " (backslash first), so names like "Galaxy A33" survive. */
+static void escape_name(char *dst, size_t cap, const char *src)
+{
+	size_t n = 0;
+	for (; *src && n + 3 < cap; src++) {
+		if (*src == ' ' || *src == '\\') {
+			dst[n++] = '\\';
+		}
+		dst[n++] = *src;
+	}
+	dst[n] = '\0';
+}
+
 static long wifi_read(struct device *dev, uint32_t offset, void *buf, size_t len)
 {
 	(void)dev;
@@ -158,9 +172,11 @@ static long wifi_read(struct device *dev, uint32_t offset, void *buf, size_t len
 	for (int i = 0; i < net_count && n < (int)sizeof(text) - 64; i++) {
 		static const char *const SEC[] = { "Open", "WEP", "WPA", "WPA2" };
 		const char *sec = nets[i].security ? SEC[nets[i].security & 3] : nets[i].secure ? "WPA2" : "Open";
+		char esc[2 * WIFI_SSID_MAX + 1];
+		escape_name(esc, sizeof(esc), nets[i].ssid);
 		n += ksnprintf(text + n, sizeof(text) - (size_t)n,
 		               "net %s %s %u %u\n",
-		               nets[i].ssid, sec,
+		               esc, sec,
 		               (unsigned)nets[i].signal, (unsigned)nets[i].channel);
 	}
 	if (offset >= (uint32_t)n) {
@@ -177,7 +193,7 @@ static long wifi_write(struct device *dev, uint32_t offset, const void *buf, siz
 {
 	(void)dev;
 	(void)offset;
-	char cmd[128];
+	char cmd[160];
 	size_t copy = len < sizeof(cmd) - 1 ? len : sizeof(cmd) - 1;
 	memcpy(cmd, buf, copy);
 	cmd[copy] = '\0';
@@ -195,15 +211,20 @@ static long wifi_write(struct device *dev, uint32_t offset, const void *buf, siz
 	if (!strncmp(cmd, "connect ", 8)) {
 		char *p = cmd + 8;
 		while (*p == ' ') p++;
-		char *sp = p;
-		while (*sp && *sp != ' ') sp++;
-		char *pass = 0;
-		if (*sp == ' ') {
-			*sp++ = '\0';
-			while (*sp == ' ') sp++;
-			if (*sp) pass = sp;
+		char ssid[WIFI_SSID_MAX + 1];
+		size_t n = 0;
+		while (*p && *p != ' ') { /* the name, with "\\ " standing for a space */
+			if (*p == '\\' && p[1]) {
+				p++;
+			}
+			if (n < WIFI_SSID_MAX) {
+				ssid[n++] = *p;
+			}
+			p++;
 		}
-		int rc = do_connect(p, pass);
+		ssid[n] = '\0';
+		while (*p == ' ') p++;
+		int rc = do_connect(ssid, *p ? p : 0);
 		return rc < 0 ? rc : (long)len;
 	}
 	return -EINVAL;

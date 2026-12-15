@@ -50,7 +50,7 @@ static long slurp_small(const char *path, char *buf, size_t size);
 static void read_wifi_info(struct wifi_info *w)
 {
 	memset(w, 0, sizeof(*w));
-	char buf[512];
+	char buf[1024];
 	if (slurp_small("/dev/wifi", buf, sizeof(buf)) <= 0) {
 		return;
 	}
@@ -67,10 +67,20 @@ static void read_wifi_info(struct wifi_info *w)
 		} else if (!strncmp(line, "net ", 4) && w->count < 4) {
 			struct wifi_entry *e = &w->nets[w->count];
 			char *p = line + 4;
-			char *sp = strchr(p, ' ');
-			if (!sp) continue;
-			*sp++ = '\0';
-			strlcpy(e->ssid, p, sizeof(e->ssid));
+			char *sp = p;
+			size_t n = 0;
+			while (*sp && *sp != ' ') { /* "\\ " is a space inside the name */
+				if (*sp == '\\' && sp[1]) {
+					sp++;
+				}
+				if (n + 1 < sizeof(e->ssid)) {
+					e->ssid[n++] = *sp;
+				}
+				sp++;
+			}
+			e->ssid[n] = '\0';
+			if (*sp != ' ') continue;
+			sp++;
 			char *sp2 = strchr(sp, ' ');
 			if (!sp2) continue;
 			*sp2++ = '\0';
@@ -714,11 +724,19 @@ static void wifi_connect_selected(void)
 		return;
 	}
 	const struct wifi_entry *e = &w.nets[D.wifi_sel];
-	char cmd[112];
+	char cmd[160], esc[2 * 32 + 1];
+	size_t en = 0;
+	for (const char *q = e->ssid; *q && en + 3 < sizeof(esc); q++) {
+		if (*q == ' ' || *q == '\\') {
+			esc[en++] = '\\';
+		}
+		esc[en++] = *q;
+	}
+	esc[en] = '\0';
 	if (e->secure) {
-		snprintf(cmd, sizeof(cmd), "connect %s %s", e->ssid, D.wifi_pass);
+		snprintf(cmd, sizeof(cmd), "connect %s %s", esc, D.wifi_pass);
 	} else {
-		snprintf(cmd, sizeof(cmd), "connect %s", e->ssid);
+		snprintf(cmd, sizeof(cmd), "connect %s", esc);
 	}
 	int rc = wifi_cmd(cmd);
 	if (rc == 0) {
