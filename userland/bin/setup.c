@@ -13,6 +13,11 @@
  *     from the start. When it fails, SETUP.CFG stays for the next boot.
  *   - otherwise: run the disk's manios/etc/rc, if there is one.
  *
+ * Before either, a disk's manios/etc/wifi.cfg (install or Settings wrote
+ * it: ssid=NAME, psk=its WPA2 key) is joined, in the background: the
+ * kernel does the join (/dev/wifi). Installing packages over the network
+ * waits for it.
+ *
  * SETUP.CFG is KEY=VALUE lines: profile=NAME, packages=NAME NAME...,
  * repo=disk|cd|URL, fallback=URL. */
 #include <dirent.h>
@@ -101,8 +106,105 @@ static int find_cd(char *out, size_t n)
 	return found;
 }
 
+/* Starts joining the saved Wi-Fi network; 1 if a join was started. */
+static int wifi_start(const char *cfg)
+{
+	FILE *f = fopen(cfg, "r");
+	char line[200], ssid[33] = "", psk[80] = "";
+	while (f && fgets(line, sizeof(line), f)) {
+		line[strcspn(line, "\r\n")] = 0;
+		if (!strncmp(line, "ssid=", 5)) {
+			snprintf(ssid, sizeof(ssid), "%s", line + 5);
+		} else if (!strncmp(line, "psk=", 4)) {
+			snprintf(psk, sizeof(psk), "%s", line + 4);
+		}
+	}
+	if (f) {
+		fclose(f);
+	}
+	if (!ssid[0]) {
+		return 0;
+	}
+	char cmd[200];
+	size_t k = snprintf(cmd, sizeof(cmd), "connect ");
+	for (const char *s = ssid; *s && k + 3 < sizeof(cmd); s++) {
+		if (*s == ' ' || *s == '\\') {
+			cmd[k++] = '\\';
+		}
+		cmd[k++] = *s;
+	}
+	snprintf(cmd + k, sizeof(cmd) - k, "%s%s", psk[0] ? " " : "", psk);
+	int fd = open("/dev/wifi", OWRITE);
+	long n = fd >= 0 ? write(fd, cmd, strlen(cmd)) : -1;
+	if (fd >= 0) {
+		close(fd);
+	}
+	memset(cmd, 0, sizeof(cmd));
+	memset(psk, 0, sizeof(psk));
+	if (n < 0) {
+		printf("setup: Wi-Fi %s: %s\n", ssid, strerror(errno));
+		return 0;
+	}
+	printf("setup: joining the Wi-Fi network %s\n", ssid);
+	return 1;
+}
+
+/* Until the Wi-Fi join that wifi_start began has ended (or 90 s). */
+static void wifi_wait(void)
+{
+	for (int t = 0; t < 180; t++) {
+		char text[64] = "";
+		int fd = open("/dev/wifi", OREAD);
+		if (fd < 0) {
+			return;
+		}
+		long n = read(fd, text, sizeof(text) - 1);
+		close(fd);
+		text[n > 0 ? n : 0] = 0;
+		if (!strstr(text, "state connecting")) {
+			printf("setup: Wi-Fi %s\n", strstr(text, "state connected") ? "connected" : "did not connect");
+			return;
+		}
+		sleep_ms(500);
+	}
+}
+
+static int wifi_joining;
+
+/* Waits up to `seconds` for a network address (DHCP): 1 when an
+ * interface other than lo has one. */
+static int net_wait(int seconds)
+{
+	for (int t = 0; t <= seconds * 2; t++) {
+		char text[640];
+		int fd = open("/dev/net", OREAD);
+		long n = fd >= 0 ? read(fd, text, sizeof(text) - 1) : -1;
+		if (fd >= 0) {
+			close(fd);
+		}
+		text[n > 0 ? n : 0] = 0;
+		for (char *l = strtok(text, "\n"); l; l = strtok(0, "\n")) {
+			char *addr = strchr(l, ' ');
+			if (strncmp(l, "lo ", 3) && addr && strncmp(addr + 1, "0.0.0.0", 7)) {
+				return 1;
+			}
+		}
+		sleep_ms(500);
+	}
+	return 0;
+}
+
 static int install_from(const char *root, const char *from)
 {
+	if (strncmp(from, "/", 1)) {
+		if (wifi_joining) {
+			wifi_wait(); /* over the network: the Wi-Fi join first */
+			wifi_joining = 0;
+		}
+		if (!net_wait(60)) {
+			printf("setup: no network address yet\n");
+		}
+	}
 	char *up[] = { "/bin/pkg", "-r", (char *)root, "-u", (char *)from, "update", 0 };
 	printf("setup: packages from %s\n", from);
 	if (run(up)) {
@@ -249,6 +351,10 @@ int main(void)
 	char disk[64] = "", rc[128] = "";
 	while (d && (e = readdir(d))) {
 		char p[96];
+		snprintf(p, sizeof(p), "/n/%s/manios/etc/wifi.cfg", e->d_name);
+		if (!wifi_joining && is_file(p)) {
+			wifi_joining = wifi_start(p);
+		}
 		snprintf(p, sizeof(p), "/n/%s/SETUP.CFG", e->d_name);
 		if (!disk[0] && is_file(p)) {
 			snprintf(disk, sizeof(disk), "%s", e->d_name);

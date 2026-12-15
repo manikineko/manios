@@ -46,6 +46,12 @@ built in, `pkg` never downloads `manidos` (`pkg info manidos` says
 profile of the 0.30 installer, [ADR-0011](adr/0011-debian-style-installer.md))
 get it with their first DOS package.
 
+`pkg -t -r DIR ...` installs for **another system** (1.0: the installer
+uses it for the disk it has just written): nothing counts as part of the
+system because the running one has it in `/boot/bin` -- the live CD has
+ManiDE, the installed base system does not -- and the packages' commands
+are not added to the running system's `/bin`.
+
 Groups are sets of packages: `pkg list` shows them, and `pkg install
 @dos-tools` installs the DOS tools in one go.
 

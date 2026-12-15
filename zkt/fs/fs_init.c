@@ -4,7 +4,9 @@
 #include "device.h"
 #include "fat.h"
 #include "iso9660.h"
+#include "kerrno.h"
 #include "kstring.h"
+#include "mbr.h"
 #include "kprintf.h"
 #include "namespace.h"
 #include "panic.h"
@@ -13,9 +15,103 @@
 #include "zkt_abi.h"
 #include "sched.h"
 
+static struct vnode *root; /* the ramfs at / */
+
+int fs_mount_device(struct device *d)
+{
+	struct vnode *fs_root;
+	char desc[64], dir[8 + DEVICE_NAME_MAX], path[8 + DEVICE_NAME_MAX], label[32];
+	const char *kind = "fat";
+	if (d->class != DEVICE_BLOCK) {
+		return -ENOTDIR;
+	}
+	if (d->block_ops->check_media) {
+		kind = "iso9660";
+		if (iso9660_mount_removable(d, &fs_root) != 0) {
+			return -EINVAL;
+		}
+		strlcpy(desc, "the disc in the drive", sizeof(desc));
+	} else if (!d->block_count) {
+		return -ENXIO;
+	} else if (fat_mount(d, &fs_root, desc, sizeof(desc)) != 0) {
+		kind = "iso9660";
+		if (iso9660_mount(d, &fs_root, desc, sizeof(desc)) != 0) {
+			return -EINVAL;
+		}
+	}
+	ksnprintf(dir, sizeof(dir), "n/%s", d->name);
+	ksnprintf(path, sizeof(path), "/n/%s", d->name);
+	ksnprintf(label, sizeof(label), "%s:%s", kind, d->name);
+	ramfs_mkdir(root, dir); /* there already, after a rescan */
+	int rc = vfs_mount(fs_root, label, path, BIND_REPLACE);
+	if (rc == 0) {
+		kprintf("%s: %s, mounted at %s\n", d->name, desc, path);
+	}
+	return rc;
+}
+
+static long disks_read(struct device *dev, uint32_t offset, void *buf, size_t len)
+{
+	(void)dev;
+	char text[640];
+	int n = 0;
+	for (struct device *d = device_next(0); d && n < (int)sizeof(text) - 40; d = device_next(d)) {
+		if (d->class == DEVICE_BLOCK) {
+			n += ksnprintf(text + n, sizeof(text) - (size_t)n, "%s %lu\n", d->name,
+			               (unsigned long)((uint64_t)d->block_count * d->block_size / 1024));
+		}
+	}
+	if (offset >= (uint32_t)n) {
+		return 0;
+	}
+	if (len > (size_t)n - offset) {
+		len = (size_t)n - offset;
+	}
+	memcpy(buf, text + offset, len);
+	return (long)len;
+}
+
+static long disks_write(struct device *dev, uint32_t offset, const void *buf, size_t len)
+{
+	(void)dev;
+	(void)offset;
+	char cmd[48];
+	size_t n = len < sizeof(cmd) - 1 ? len : sizeof(cmd) - 1;
+	memcpy(cmd, buf, n);
+	cmd[n] = '\0';
+	while (n && (cmd[n - 1] == '\n' || cmd[n - 1] == ' ')) {
+		cmd[--n] = '\0';
+	}
+	if (strncmp(cmd, "rescan ", 7)) {
+		return -EINVAL;
+	}
+	struct device *disk = device_find(cmd + 7);
+	if (!disk || disk->class != DEVICE_BLOCK || disk->block_ops->check_media) {
+		return -ENODEV;
+	}
+	mbr_rescan(disk);
+	for (int i = 1; i <= 4; i++) {
+		char name[DEVICE_NAME_MAX];
+		ksnprintf(name, sizeof(name), "%sp%d", disk->name, i);
+		struct device *p = device_find(name);
+		if (p) {
+			fs_mount_device(p); /* an unformatted one stays unmounted */
+		}
+	}
+	return (long)len;
+}
+
+static const struct char_device_ops disks_ops = { .pread = disks_read, .pwrite = disks_write };
+static struct device disks_device = { .name = "disks", .class = DEVICE_CHAR, .char_ops = &disks_ops };
+
+void disks_register(void)
+{
+	device_register(&disks_device);
+}
+
 void fs_init(void)
 {
-	struct vnode *root = ramfs_create();
+	root = ramfs_create();
 	if (!root || ramfs_mkdir(root, "dev") || ramfs_mkdir(root, "n")
 	    || ramfs_mkdir(root, "boot") || ramfs_mkdir(root, "bin") || ramfs_mkdir(root, "mnt/term")) {
 		panic("fs_init: cannot build the root directory");
@@ -49,29 +145,8 @@ void fs_init(void)
 	 * The roots keep the reference the mount returned, so they stay
 	 * alive even if the mount is later unbound. */
 	for (struct device *d = device_next(0); d; d = device_next(d)) {
-		struct vnode *fs_root;
-		char desc[64], dir[8 + DEVICE_NAME_MAX], path[8 + DEVICE_NAME_MAX], label[32];
-		const char *kind = "fat";
-		if (d->class != DEVICE_BLOCK) {
-			continue;
-		}
-		if (d->block_ops->check_media) {
-			kind = "iso9660";
-			if (iso9660_mount_removable(d, &fs_root) != 0) {
-				continue;
-			}
-			strlcpy(desc, "the disc in the drive", sizeof(desc));
-		} else if (fat_mount(d, &fs_root, desc, sizeof(desc)) != 0) {
-			kind = "iso9660";
-			if (iso9660_mount(d, &fs_root, desc, sizeof(desc)) != 0) {
-				continue;
-			}
-		}
-		ksnprintf(dir, sizeof(dir), "n/%s", d->name);
-		ksnprintf(path, sizeof(path), "/n/%s", d->name);
-		ksnprintf(label, sizeof(label), "%s:%s", kind, d->name);
-		if (ramfs_mkdir(root, dir) == 0 && vfs_mount(fs_root, label, path, BIND_REPLACE) == 0) {
-			kprintf("%s: %s, mounted at %s\n", d->name, desc, path);
+		if (d->class == DEVICE_BLOCK) {
+			fs_mount_device(d);
 		}
 	}
 
@@ -94,4 +169,5 @@ void fs_init(void)
 			break;
 		}
 	}
+	disks_register();
 }

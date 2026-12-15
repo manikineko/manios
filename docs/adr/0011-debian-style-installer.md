@@ -185,6 +185,22 @@ it can be changed without reinstalling.
   file names stay 8.3 until the FAT driver writes long names.
 - `make test` grows: an install test per profile.
 
+## Amendment (1.0): packages during the install, Wi-Fi
+
+Installing the packages at the first start meant a restart, and with a
+network install over Wi-Fi the installed system had no way to reach the
+repository. Since 1.0, `install` installs the profile's packages itself,
+right after writing the disk, while the CD and the network are still
+there: it rescans the new partitions (`rescan DISK` to `/dev/disks`),
+mounts the data partition and runs `pkg -t -r DATA/manios/pkg` (`-t`:
+for another system) from the CD's `REPO` or the URL. The CD's copy of
+the repository is no longer put on the disk. A chosen Wi-Fi network is
+joined before anything is written, and saved for the installed system
+as `manios/etc/wifi.cfg` (the WPA2 key, not the passphrase) with the
+adapter's firmware; `setup` joins it at each start. On success
+`SETUP.CFG` becomes `SETUP.DON` and the first start needs no restart;
+if a package fails, `SETUP.CFG` stays and `setup` retries as before.
+
 ## References
 
 - [ADR-0006](0006-native-boot-loader-and-installer.md): boot area and `install`

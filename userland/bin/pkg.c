@@ -19,7 +19,10 @@
  * Options, before the command: -r ROOT (where packages go; default the
  * first writable disk's /n/DISK/manios/pkg), -u URL (the repository;
  * default http://manios.nl/repo, or the one the last update used; a
- * directory such as the install CD's /n/cd0/REPO works too).
+ * directory such as the install CD's /n/cd0/REPO works too), -t (ROOT
+ * belongs to another system, one being installed: nothing counts as built
+ * in, since that system starts from the base, and this one's /bin is left
+ * alone).
  *
  * Trust. ManiOS has no TLS, so the repository is fetched over plain HTTP
  * and nothing is believed because of where it came from: the index
@@ -77,6 +80,7 @@ struct group {
 static const char *repo = DEFAULT_URL;
 static char saved_repo[200];
 static int repo_given;
+static int other_system; /* -t */
 static char root[128];
 static struct pkg *pkgs;
 static int npkgs;
@@ -539,7 +543,7 @@ static void installed_version(const char *name, char *out, size_t n)
  * of this system: nothing to download (ManiDOS on a full system). */
 static int built_in(const struct pkg *k)
 {
-	if (strcmp(k->kind, "native") || !k->ncmds) {
+	if (other_system || strcmp(k->kind, "native") || !k->ncmds) {
 		return 0;
 	}
 	for (int i = 0; i < k->ncmds; i++) {
@@ -775,6 +779,9 @@ static int extract(const struct pkg *k, const char *tar, FILE *list)
 static void bind_bin(void)
 {
 	char p[160];
+	if (other_system) {
+		return; /* the other system binds them when it starts */
+	}
 	path_of(p, sizeof(p), root, "bin");
 	/* Bound already when one of its commands is visible in /bin. */
 	DIR *d = opendir(p);
@@ -1118,7 +1125,7 @@ static int ci_contains(const char *hay, const char *needle)
 
 static void usage(void)
 {
-	fprintf(stderr, "usage: pkg [-r ROOT] [-u URL] update | list [-i] | search WORD | "
+	fprintf(stderr, "usage: pkg [-t] [-r ROOT] [-u URL] update | list [-i] | search WORD | "
 	                "info NAME | install NAME|@GROUP... | remove [-f] NAME... | upgrade\n");
 	exit(2);
 }
@@ -1127,7 +1134,10 @@ int main(int argc, char **argv)
 {
 	int i = 1;
 	for (; i + 1 < argc && argv[i][0] == '-'; i += 2) {
-		if (!strcmp(argv[i], "-r")) {
+		if (!strcmp(argv[i], "-t")) {
+			other_system = 1;
+			i--; /* no value */
+		} else if (!strcmp(argv[i], "-r")) {
 			snprintf(root, sizeof(root), "%s", argv[i + 1]);
 		} else if (!strcmp(argv[i], "-u")) {
 			repo = argv[i + 1];

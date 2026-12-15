@@ -215,7 +215,9 @@ manios% install
 ManiOS 0.30.0 installer
 -- Step 1 of 7: keyboard --       US (the only layout so far)
 -- Step 2 of 7: network --        Address: dhcp, or A.B.C.D/N [dhcp]
+                                  Wi-Fi network (number or name, or none)
 -- Step 3 of 7: host name --      This machine's name [manios]
+                                  Lock screen and root passwords
 -- Step 4 of 7: disk --           Install on [ata0]
 -- Step 5 of 7: profile --        1 Desktop  2 Server  3 Server + DOS  4 Custom
                                   More packages (names, or none) [none]
@@ -246,15 +248,30 @@ What happens:
   partition** (type 0x06) after it, up to 2 GiB, that the installed
   system sees as `/n/ata0p2`: packages (`manios/pkg`), `home/`, and
   `manios/etc/rc` if you add one. The disk must be at least about 11 MiB.
-- When the CD has the package repository (`REPO`: `manios-VERSION-offline.iso`), its
-  signed index and packages are copied onto the data partition, so the
-  CD can come out at once. Otherwise `--repo URL` (or the default,
-  manios.nl) is used at the first start, which then needs the network.
-- The installed system starts `/boot/etc/rc.setup`. At the first start
-  `setup` installs the profile's packages (checked against the signed
-  index, as `pkg` always does), deletes the copies, keeps `SETUP.CFG` as
-  `SETUP.DON`, and restarts once. If something fails, it tries again at
-  the next start. After that it only runs `manios/etc/rc`, if there is one.
+- **The packages are installed by `install` itself (1.0)**, while the
+  CD and the network are still there: the profile's packages come from
+  the CD's signed repository (`REPO`, on `manios-VERSION-offline.iso`)
+  or, without one, over the network from `--repo URL` (default
+  manios.nl), each checked against the signed index as `pkg` always
+  does. The installed system is complete at its first start: no setup
+  pass, no restart. The terminal installer and the graphical one
+  (`installer`, in ManiDE's menu) do the same.
+- **Wi-Fi.** With a supported adapter (Intel PRO/Wireless 2200BG/2915ABG,
+  [drivers](drivers.md)), step 2 lists the networks and asks for one and
+  its passphrase (the graphical installer has a Wi-Fi list, Scan and
+  Connect); `install -y --wifi SSID --wifi-pass-file FILE` does it
+  without questions. The network is joined during the install, so a
+  network install works over Wi-Fi too, and it is saved for the
+  installed system as `manios/etc/wifi.cfg` -- its WPA2 key (`psk=`),
+  never the passphrase -- with the adapter's firmware copied next to the
+  packages: `setup` joins it at each start, so `pkg` and the web work
+  after the restart. Connecting in ManiDE's Settings saves the network
+  the same way; Disconnect forgets it.
+- The installed system starts `/boot/etc/rc.setup`: `setup` joins the
+  saved Wi-Fi network and runs `manios/etc/rc`, if there is one. If a
+  package did not install (no network, say), the install says so and
+  keeps `SETUP.CFG`: at the next start `setup` tries those packages
+  again and restarts once.
 - Without a profile, `install DISK [KEY=VALUE...]` does what it did
   before 0.30.0 (below).
 

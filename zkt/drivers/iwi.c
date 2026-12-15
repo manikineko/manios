@@ -1699,11 +1699,13 @@ static int pick(const char *ssid, const char *pass)
 	return idx;
 }
 
-/* Quick, from the last scan: /dev/wifi asks before it starts a join. */
+/* Quick, from the last scan: /dev/wifi asks before it starts a join.
+ * Without one (a saved network joined at boot), only the passphrase. */
 static int iwi_check(const char *ssid, const char *pass)
 {
-	if (!sc.up) {
-		return -ENOENT; /* never scanned */
+	if (!sc.up || !sc.cand[0].ssid[0]) {
+		size_t n = pass ? strlen(pass) : 0;
+		return n && (n < 8 || n > 64) ? -EACCES : 0; /* the join scans first */
 	}
 	if (!sc.radio) {
 		set_note("radio is off (the wireless switch?)");
@@ -1727,7 +1729,8 @@ static int iwi_connect(const char *ssid, const char *pass)
 	}
 	mutex_lock(&lock);
 	sc.busy = true;
-	int idx = pick(ssid, pass);
+	/* never scanned (a saved network at boot): the join's own scan decides */
+	int idx = sc.cand[0].ssid[0] ? pick(ssid, pass) : 0;
 	int rc = idx < 0 ? idx : 0;
 	/* As OpenBSD's driver does: each association follows a scan in a
 	 * firmware that has not tried to join before. After a failed or

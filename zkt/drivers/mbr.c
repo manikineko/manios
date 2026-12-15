@@ -78,23 +78,38 @@ static bool looks_like_mbr(const uint8_t *sector)
 	return true;
 }
 
-void mbr_scan(struct device *disk)
+static int scan(struct device *disk, bool again)
 {
 	uint8_t *sector = kmalloc(512);
 	if (!sector || disk->block_size != 512
 	    || device_read_blocks(disk, 0, 1, sector) != 0 || !looks_like_mbr(sector)) {
 		kfree(sector);
-		return;
+		return 0;
 	}
 
+	int found = 0;
 	for (int i = 0; i < 4; i++) {
 		const uint8_t *e = sector + TABLE_OFFSET + i * ENTRY_SIZE;
 		uint8_t type = e[ENTRY_TYPE];
 		uint32_t start = le32(e + ENTRY_START);
 		uint32_t count = le32(e + ENTRY_SECTORS);
+		bool good = type && count && !is_extended(type) && start != 0 && start < disk->block_count
+		            && count <= disk->block_count - start;
 
-		if (!type || !count || is_extended(type) || start == 0
-		    || start >= disk->block_count || count > disk->block_count - start) {
+		if (again) {
+			/* the partition's device may be there from the boot: change it in place */
+			char name[DEVICE_NAME_MAX];
+			ksnprintf(name, sizeof(name), "%sp%d", disk->name, i + 1);
+			struct device *old = device_find(name);
+			if (old && old->block_ops == &partition_ops) {
+				struct partition *p = old->driver_data;
+				p->start = good ? start : 0;
+				old->block_count = good ? count : 0;
+				found += good;
+				continue;
+			}
+		}
+		if (!good) {
 			continue;
 		}
 		struct partition *p = kmalloc(sizeof(*p));
@@ -116,6 +131,18 @@ void mbr_scan(struct device *disk)
 		}
 		kprintf("%s: type 0x%02x, sectors %lu-%lu\n", p->dev.name, type, start,
 		        start + count - 1);
+		found++;
 	}
 	kfree(sector);
+	return found;
+}
+
+void mbr_scan(struct device *disk)
+{
+	scan(disk, false);
+}
+
+int mbr_rescan(struct device *disk)
+{
+	return scan(disk, true);
 }

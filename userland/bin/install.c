@@ -9,15 +9,24 @@
  *   --pkg NAME,NAME...      more packages (any profile)
  *   --hostname NAME         sysname=
  *   --net dhcp|A.B.C.D/N[,GATEWAY]   --dns A.B.C.D
- *   --repo cd|URL           where setup gets the packages (default: the
+ *   --repo cd|URL           where the packages come from (default: the
  *                           CD's REPO when there is one, else manios.nl)
+ *   --wifi SSID             the Wi-Fi network the installed system joins at
+ *                           each start; its passphrase is the third line of
+ *                           --passwords-stdin, or --wifi-pass-file F
  *
  * With a profile, install writes the base system (BASE.BIN from the
  * install CD, or this system's boot area when there is none) and a FAT16
- * data partition after it, up to 2 GiB, holding SETUP.CFG; the installed
- * system's rc= is /boot/etc/rc.setup, which runs setup at its first start
- * to install the profile's packages (userland/bin/setup.c). Without a
- * profile, install does what it always did:
+ * data partition after it, up to 2 GiB. Then (1.0) it reads the new
+ * partition table again (/dev/disks), and installs the profile's
+ * packages onto the data partition at once, from the CD or over the
+ * network this system has now (Wi-Fi too): the installed system starts
+ * complete, with its passwords, its Wi-Fi network and the Wi-Fi adapter's
+ * firmware. Only if that fails does SETUP.CFG stay, for setup to try
+ * again at the first start (userland/bin/setup.c); the installed
+ * system's rc= is /boot/etc/rc.setup either way, which joins the saved
+ * Wi-Fi network at each start. Without a profile, install does what it
+ * always did:
  *
  * Copies the boot area this system was started from (/dev/bootarea:
  * the ManiOS boot loader and kernel) to DISK (ata0, sata0, vd0, ...) and makes
@@ -37,6 +46,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <dirent.h>
+#include <wpapsk.h>
 
 #define MKFAT_LIBRARY
 #include "mkfat.c"
@@ -136,6 +146,8 @@ struct choices {
 	char rootpw[AUTH_PW_MAX + 1]; /* the root password; empty: none */
 	char net[48], dns[20];
 	char repo[160];
+	char wifi_ssid[33];  /* the Wi-Fi network to join at each start; empty: none */
+	char wifi_pass[65];  /* its passphrase (only its key is saved) */
 	char extra[BA_CMDLINE_MAX]; /* KEY=VALUE words given as they are */
 };
 
@@ -218,48 +230,131 @@ static void append_word(char *line, size_t n, const char *word)
 	}
 }
 
-#define MAX_FILES 100
+/* --- Wi-Fi (/dev/wifi) --- */
 
-/* Reads CD/REPO's INDEX.TXT, INDEX.SIG and each PKGS/NAME.TAR into files (root
- * directory names: INDEX.TXT, INDEX.SIG, NAME.TAR). Returns how many. */
-static int copy_repo(const char *cd, struct file_in *files, int max)
+struct wnet {
+	char ssid[33], sec[8];
+	int signal;
+};
+
+struct wstate {
+	char state[16], driver[64], ssid[33], note[320];
+	int error, count;
+	struct wnet nets[12];
+};
+
+static void wifi_read(struct wstate *w)
 {
-	char dir[96], p[160];
-	int n = 0;
-	const char *top[] = { "INDEX.TXT", "INDEX.SIG" };
-	for (int i = 0; i < 2; i++) {
-		snprintf(p, sizeof(p), "%s/REPO/%s", cd, top[i]);
-		uint32_t size;
-		uint8_t *data = read_area(p, &size);
-		if (!data) {
-			return 0;
+	memset(w, 0, sizeof(*w));
+	FILE *f = fopen("/dev/wifi", "r");
+	char line[400];
+	while (f && fgets(line, sizeof(line), f)) {
+		line[strcspn(line, "\r\n")] = 0;
+		if (!strncmp(line, "state ", 6)) {
+			snprintf(w->state, sizeof(w->state), "%s", line + 6);
+		} else if (!strncmp(line, "driver ", 7)) {
+			snprintf(w->driver, sizeof(w->driver), "%s", line + 7);
+		} else if (!strncmp(line, "ssid ", 5)) {
+			snprintf(w->ssid, sizeof(w->ssid), "%s", line + 5);
+		} else if (!strncmp(line, "note ", 5)) {
+			snprintf(w->note, sizeof(w->note), "%s", line + 5);
+		} else if (!strncmp(line, "error ", 6)) {
+			w->error = atoi(line + 6);
+		} else if (!strncmp(line, "net ", 4) && w->count < 12) {
+			struct wnet *e = &w->nets[w->count];
+			const char *p = line + 4;
+			size_t n = 0;
+			for (; *p && *p != ' '; p++) { /* "\\ " is a space in the name */
+				if (*p == '\\' && p[1]) {
+					p++;
+				}
+				if (n + 1 < sizeof(e->ssid)) {
+					e->ssid[n++] = *p;
+				}
+			}
+			e->ssid[n] = 0;
+			if (sscanf(p, " %7s %d", e->sec, &e->signal) >= 1) {
+				w->count++;
+			}
 		}
-		name83(top[i], files[n].name83);
-		files[n].data = data;
-		files[n].size = size;
-		n++;
 	}
-	snprintf(dir, sizeof(dir), "%s/REPO/PKGS", cd);
-	DIR *d = opendir(dir);
-	struct dirent *e;
-	while (d && (e = readdir(d)) && n < max) {
-		if (e->d_name[0] == '.' || name83(e->d_name, files[n].name83) < 0) {
-			continue;
+	if (f) {
+		fclose(f);
+	}
+}
+
+/* A real adapter's driver: the virtual networks (QEMU) are not offered
+ * when asking, only taken from --wifi. */
+static int wifi_real(const struct wstate *w)
+{
+	return w->driver[0] && strncmp(w->driver, "virtual", 7) && !strstr(w->driver, "no driver");
+}
+
+static int wifi_write(const char *cmd)
+{
+	int fd = open("/dev/wifi", OWRITE);
+	if (fd < 0) {
+		return -errno;
+	}
+	long n = write(fd, cmd, strlen(cmd));
+	int err = errno;
+	close(fd);
+	return n < 0 ? -err : 0;
+}
+
+static void escape_ssid(char *out, size_t n, const char *ssid)
+{
+	size_t k = 0;
+	for (; *ssid && k + 3 < n; ssid++) {
+		if (*ssid == ' ' || *ssid == '\\') {
+			out[k++] = '\\';
 		}
-		snprintf(p, sizeof(p), "%s/%s", dir, e->d_name);
-		uint32_t size;
-		uint8_t *data = read_area(p, &size);
-		if (!data) {
-			continue;
+		out[k++] = *ssid;
+	}
+	out[k] = 0;
+}
+
+/* Joins `ssid` (the join runs in the kernel; this waits for it, up to
+ * two minutes, saying what the driver does). 0 when connected. */
+static int wifi_join(const char *ssid, const char *pass)
+{
+	char esc[80], cmd[160];
+	escape_ssid(esc, sizeof(esc), ssid);
+	snprintf(cmd, sizeof(cmd), "connect %s%s%s", esc, pass[0] ? " " : "", pass);
+	int rc = wifi_write(cmd);
+	memset(cmd, 0, sizeof(cmd));
+	if (rc < 0) {
+		printf("Wi-Fi: %s cannot be joined: %s\n", ssid, strerror(-rc));
+		return -1;
+	}
+	printf("Wi-Fi: joining %s", ssid);
+	fflush(stdout);
+	struct wstate w;
+	char last[320] = "";
+	for (int t = 0; t < 240; t++) {
+		sleep_ms(500);
+		wifi_read(&w);
+		if (strcmp(w.state, "connecting")) {
+			break;
 		}
-		files[n].data = data;
-		files[n].size = size;
-		n++;
+		if (strcmp(w.note, last)) {
+			snprintf(last, sizeof(last), "%s", w.note);
+			char shown[80];
+			snprintf(shown, sizeof(shown), "%s", w.note);
+			shown[strcspn(shown, ";")] = 0; /* the stage, not the counters */
+			printf("\n  %s", shown);
+		} else {
+			printf(".");
+		}
+		fflush(stdout);
 	}
-	if (d) {
-		closedir(d);
+	printf("\n");
+	if (!strcmp(w.state, "connected")) {
+		printf("Wi-Fi: connected to %s\n", ssid);
+		return 0;
 	}
-	return n;
+	printf("Wi-Fi: could not connect to %s%s%s\n", ssid, w.note[0] ? ": " : "", w.note);
+	return -1;
 }
 
 /* --- asking, step by step --- */
@@ -279,6 +374,65 @@ static void ask(const char *question, const char *def, char *out, size_t n)
 static void step(int n, const char *title)
 {
 	printf("\n-- Step %d of 7: %s --\n", n, title);
+}
+
+/* With a Wi-Fi adapter: the network to join now (packages over the
+ * network) and at each start of the installed system. */
+static void ask_wifi(struct choices *c)
+{
+	struct wstate w;
+	wifi_read(&w);
+	if (!wifi_real(&w)) {
+		return;
+	}
+	printf("\nWi-Fi (%s)\n", w.driver);
+	for (int tries = 0; tries < 3; tries++) {
+		if (strcmp(w.state, "connected")) {
+			wifi_write("scan");
+			wifi_read(&w);
+		}
+		if (!strcmp(w.state, "connected")) {
+			printf("Connected to %s now.\n", w.ssid);
+		}
+		for (int i = 0; i < w.count; i++) {
+			printf("  %d  %-32s %-5s %d%%\n", i + 1, w.nets[i].ssid, w.nets[i].sec, w.nets[i].signal);
+		}
+		if (!w.count && strcmp(w.state, "connected")) {
+			printf("No networks found%s%s.\n", w.note[0] ? ": " : "", w.note);
+		}
+		char answer[40];
+		ask("Wi-Fi network for this machine (number or name, or none)",
+		    !strcmp(w.state, "connected") ? w.ssid : w.count ? "1" : "none", answer, sizeof(answer));
+		if (!strcmp(answer, "none")) {
+			return;
+		}
+		const struct wnet *net = NULL;
+		int k = atoi(answer);
+		if (k >= 1 && k <= w.count) {
+			net = &w.nets[k - 1];
+		}
+		for (int i = 0; !net && i < w.count; i++) {
+			if (!strcmp(w.nets[i].ssid, answer)) {
+				net = &w.nets[i];
+			}
+		}
+		snprintf(c->wifi_ssid, sizeof(c->wifi_ssid), "%s", net ? net->ssid : answer);
+		c->wifi_pass[0] = 0;
+		if (!net || strcmp(net->sec, "Open")) {
+			char prompt[80];
+			snprintf(prompt, sizeof(prompt), "Passphrase for %s: ", c->wifi_ssid);
+			if (auth_read_secret(prompt, c->wifi_pass, sizeof(c->wifi_pass)) < 0) {
+				c->wifi_pass[0] = 0;
+			}
+		}
+		/* joined now: the passphrase is checked, and packages can come over it */
+		if (wifi_join(c->wifi_ssid, c->wifi_pass) == 0) {
+			return;
+		}
+		wifi_read(&w);
+	}
+	printf("Going on without Wi-Fi.\n");
+	c->wifi_ssid[0] = c->wifi_pass[0] = 0;
 }
 
 static int interactive(struct choices *c)
@@ -311,6 +465,7 @@ static int interactive(struct choices *c)
 	if (!strcmp(c->dns, "auto")) {
 		c->dns[0] = 0;
 	}
+	ask_wifi(c);
 
 	step(3, "host name");
 	ask("This machine's name", "manios", c->hostname, sizeof(c->hostname));
@@ -394,6 +549,246 @@ static int interactive(struct choices *c)
 	return 0;
 }
 
+/* --- finishing the installed system from this one --- */
+
+#define PKG_BATCH 11 /* a command takes at most 16 arguments */
+
+/* Waits up to `seconds` for a network address (DHCP, after a Wi-Fi join
+ * as well): 1 when an interface other than lo has one. */
+static int net_wait(int seconds)
+{
+	for (int t = 0; t <= seconds * 2; t++) {
+		char text[640];
+		int fd = open("/dev/net", OREAD);
+		long n = fd >= 0 ? read(fd, text, sizeof(text) - 1) : -1;
+		if (fd >= 0) {
+			close(fd);
+		}
+		text[n > 0 ? n : 0] = 0;
+		for (char *l = strtok(text, "\n"); l; l = strtok(0, "\n")) {
+			char *addr = strchr(l, ' ');
+			if (strncmp(l, "lo ", 3) && addr && strncmp(addr + 1, "0.0.0.0", 7)) {
+				return 1;
+			}
+		}
+		if (t == 0) {
+			printf("  waiting for a network address\n");
+		}
+		sleep_ms(500);
+	}
+	return 0;
+}
+
+static int run(char **argv)
+{
+	int pid = spawn(argv[0], argv), status = 1;
+	if (pid < 0) {
+		fprintf(stderr, "install: %s: %s\n", argv[0], strerror(errno));
+		return 1;
+	}
+	return wait(pid, &status) == pid ? status : 1;
+}
+
+static int put_file(const char *path, const char *text)
+{
+	int fd = open(path, OWRITE | O_CREAT | O_TRUNC);
+	if (fd < 0) {
+		fprintf(stderr, "install: %s: %s\n", path, strerror(errno));
+		return -1;
+	}
+	long n = write(fd, text, strlen(text));
+	close(fd);
+	return n == (long)strlen(text) ? 0 : -1;
+}
+
+static int copy_file(const char *from, const char *to)
+{
+	static char buf[8192];
+	int in = open(from, OREAD), out = in >= 0 ? open(to, OWRITE | O_CREAT | O_TRUNC) : -1, rc = 0;
+	long n;
+	while (out >= 0 && (n = read(in, buf, sizeof(buf))) > 0) {
+		if (write(out, buf, (size_t)n) != n) {
+			rc = -1;
+			break;
+		}
+	}
+	if (in >= 0) {
+		close(in);
+	}
+	if (out >= 0) {
+		close(out);
+	}
+	return out < 0 ? -1 : rc;
+}
+
+/* The Wi-Fi adapter's firmware, where this system found it (the CD's
+ * MANIOS/FIRMWARE, a disk's manios/firmware, /boot/firmware), goes to
+ * the installed system's manios/firmware. Returns how many files. */
+static int copy_firmware(const char *data)
+{
+	static const char *const sub[] = { "manios/firmware", "MANIOS/FIRMWARE" };
+	char dir[96] = "", to[128];
+	DIR *n = opendir("/n");
+	struct dirent *e;
+	while (!dir[0] && n && (e = readdir(n))) {
+		char here[64];
+		snprintf(here, sizeof(here), "/n/%s", e->d_name);
+		if (!strcmp(here, data)) {
+			continue;
+		}
+		for (int i = 0; i < 2 && !dir[0]; i++) {
+			snprintf(to, sizeof(to), "%s/%s", here, sub[i]);
+			DIR *f = opendir(to);
+			if (f) {
+				closedir(f);
+				snprintf(dir, sizeof(dir), "%s", to);
+			}
+		}
+	}
+	if (n) {
+		closedir(n);
+	}
+	DIR *b = dir[0] ? NULL : opendir("/boot/firmware");
+	if (b) {
+		closedir(b);
+		snprintf(dir, sizeof(dir), "/boot/firmware");
+	}
+	DIR *d = dir[0] ? opendir(dir) : NULL;
+	int copied = 0;
+	snprintf(to, sizeof(to), "%s/manios/firmware", data);
+	while (d && (e = readdir(d))) {
+		char src[160], dst[160], name[16];
+		if (e->d_name[0] == '.' || strlen(e->d_name) >= sizeof(name)) {
+			continue;
+		}
+		for (size_t i = 0; i <= strlen(e->d_name); i++) {
+			name[i] = (char)tolower((unsigned char)e->d_name[i]);
+		}
+		if (!copied) {
+			mkdir(to, 0755);
+		}
+		snprintf(src, sizeof(src), "%s/%s", dir, e->d_name);
+		snprintf(dst, sizeof(dst), "%s/%s", to, name);
+		if (copy_file(src, dst) == 0) {
+			copied++;
+		}
+	}
+	if (d) {
+		closedir(d);
+	}
+	if (copied) {
+		printf("  the Wi-Fi firmware (%s): %d file%s\n", dir, copied, copied == 1 ? "" : "s");
+	}
+	return copied;
+}
+
+/* After the disk is written: its data partition is opened here
+ * (/dev/disks reads the new partition table) and the installed system
+ * finished on it -- home/, the passwords, the Wi-Fi network and firmware,
+ * the packages. Returns 0, or 1 when setup must try again at the first
+ * start (SETUP.CFG stays). */
+static int complete(const char *disk, const struct choices *c, const char *packages, const char *from)
+{
+	char data[48], p[160], cmd[48];
+	snprintf(data, sizeof(data), "/n/%sp2", disk);
+	snprintf(cmd, sizeof(cmd), "rescan %s", disk);
+	int fd = open("/dev/disks", OWRITE);
+	long w = fd >= 0 ? write(fd, cmd, strlen(cmd)) : -1;
+	if (fd >= 0) {
+		close(fd);
+	}
+	snprintf(p, sizeof(p), "%s/SETUP.CFG", data);
+	fd = w >= 0 ? open(p, OREAD) : -1;
+	if (fd < 0) {
+		printf("install: the new data partition cannot be opened here (%s)\n", data);
+		return 1;
+	}
+	close(fd);
+	printf("finishing the installed system on %s:\n", data);
+	snprintf(p, sizeof(p), "%s/home", data);
+	mkdir(p, 0755);
+	snprintf(p, sizeof(p), "%s/manios", data);
+	mkdir(p, 0755);
+	snprintf(p, sizeof(p), "%s/manios/etc", data);
+	mkdir(p, 0755);
+	char line[AUTH_LINE_MAX + 128], h[AUTH_LINE_MAX];
+	if (c->password[0]) {
+		auth_hash_password(c->password, h);
+		snprintf(line, sizeof(line), "passhash=%s\n", h);
+		snprintf(p, sizeof(p), "%s/manios/etc/manide.cfg", data);
+		put_file(p, line);
+	}
+	if (c->rootpw[0]) {
+		auth_hash_password(c->rootpw, h);
+		snprintf(line, sizeof(line), "%s\n", h);
+		snprintf(p, sizeof(p), "%s/manios/etc/root.pw", data);
+		put_file(p, line);
+	}
+	if (c->wifi_ssid[0]) {
+		/* the network's key, not the passphrase: setup joins it at each start */
+		char psk[65] = "";
+		if (c->wifi_pass[0]) {
+			wpa_psk_hex(c->wifi_pass, c->wifi_ssid, psk);
+		}
+		snprintf(line, sizeof(line),
+		         "# The Wi-Fi network joined at each start (setup); psk is its WPA2 key.\n"
+		         "ssid=%s\npsk=%s\n", c->wifi_ssid, psk);
+		snprintf(p, sizeof(p), "%s/manios/etc/wifi.cfg", data);
+		if (put_file(p, line) == 0) {
+			printf("  Wi-Fi: %s, joined at each start\n", c->wifi_ssid);
+		}
+		memset(psk, 0, sizeof(psk));
+		memset(line, 0, sizeof(line));
+	}
+	copy_firmware(data);
+
+	int failed = 0;
+	if (packages[0]) {
+		char root[96];
+		snprintf(root, sizeof(root), "%s/manios/pkg", data);
+		printf("  packages from %s\n", from);
+		if (from[0] != '/' && !net_wait(60)) {
+			printf("install: no network address; the packages cannot be fetched\n");
+			failed = 1;
+		}
+		char *up[] = { "/bin/pkg", "-t", "-r", root, "-u", (char *)from, "update", 0 };
+		failed = failed || run(up);
+		char list[400];
+		snprintf(list, sizeof(list), "%s", packages);
+		char *argv[5 + PKG_BATCH + 1] = { "/bin/pkg", "-t", "-r", root, "install" };
+		int n = 5;
+		for (char *word = strtok(list, " "); word && !failed; word = strtok(0, " ")) {
+			argv[n++] = word;
+			if (n == 5 + PKG_BATCH) {
+				argv[n] = 0;
+				failed |= run(argv);
+				n = 5;
+			}
+		}
+		if (n > 5 && !failed) {
+			argv[n] = 0;
+			failed |= run(argv);
+		}
+		/* Later updates come from the network, not the CD. */
+		snprintf(p, sizeof(p), "%s/repo.url", root);
+		put_file(p, "http://manios.nl/repo");
+	}
+	if (failed) {
+		printf("install: some packages did not install\n");
+		return 1;
+	}
+	char done[64];
+	snprintf(p, sizeof(p), "%s/SETUP.CFG", data);
+	snprintf(done, sizeof(done), "%s/SETUP.DON", data);
+	unlink(done);
+	if (rename(p, done) < 0) {
+		fprintf(stderr, "install: %s: %s\n", p, strerror(errno));
+		return 1;
+	}
+	printf("  done: the installed system starts complete\n");
+	return 0;
+}
+
 /* --- installing --- */
 
 int main(int argc, char **argv)
@@ -419,6 +814,11 @@ int main(int argc, char **argv)
 				line[strcspn(line, "\r\n")] = 0;
 				snprintf(c.password, sizeof(c.password), "%s", line);
 			}
+			if (fgets(line, sizeof(line), stdin)) { /* a third: the Wi-Fi passphrase */
+				line[strcspn(line, "\r\n")] = 0;
+				snprintf(c.wifi_pass, sizeof(c.wifi_pass), "%s", line);
+			}
+			memset(line, 0, sizeof(line));
 			continue;
 		}
 		if (!strcmp(o, "-h") || !strcmp(o, "--help") || !v) {
@@ -441,11 +841,14 @@ int main(int argc, char **argv)
 			}
 		} else if (!strcmp(o, "--hostname")) {
 			snprintf(c.hostname, sizeof(c.hostname), "%s", v);
-		} else if (!strcmp(o, "--lock-password-file") || !strcmp(o, "--root-password-file")) {
+		} else if (!strcmp(o, "--wifi")) {
+			snprintf(c.wifi_ssid, sizeof(c.wifi_ssid), "%s", v);
+		} else if (!strcmp(o, "--lock-password-file") || !strcmp(o, "--root-password-file")
+		           || !strcmp(o, "--wifi-pass-file")) {
 			/* passwords never go on the command line: they are read from a file */
-			int root = o[2] == 'r';
-			char *dst = root ? c.rootpw : c.password;
-			size_t dn = root ? sizeof(c.rootpw) : sizeof(c.password);
+			int root = o[2] == 'r', wifi = o[2] == 'w';
+			char *dst = wifi ? c.wifi_pass : root ? c.rootpw : c.password;
+			size_t dn = wifi ? sizeof(c.wifi_pass) : root ? sizeof(c.rootpw) : sizeof(c.password);
 			FILE *pf = fopen(v, "r");
 			if (!pf || !fgets(dst, (int)dn, pf)) {
 				return fail("cannot read the password file", v);
@@ -472,14 +875,16 @@ int main(int argc, char **argv)
 		        "usage: install [-y] DISK [KEY=VALUE...]\n"
 		        "       install [-y] --profile desktop|server|server-dos|custom [--pkg A,B]\n"
 		        "               [--hostname NAME] [--net dhcp|A.B.C.D/N[,GW]] [--dns A.B.C.D]\n"
-		        "               [--repo cd|URL] [--passwords-stdin] [--lock-password-file F] [--root-password-file F] DISK [KEY=VALUE...]\n"
+		        "               [--repo cd|URL] [--wifi SSID [--wifi-pass-file F]] [--passwords-stdin]\n"
+		        "               [--lock-password-file F] [--root-password-file F] DISK [KEY=VALUE...]\n"
 		        "       install            (asks step by step)\n"
 		        "  DISK: a whole hard disk, such as ata0, sata0 or vd0 (see ls /dev)\n");
 		return 2;
 	} else {
 		c.disk = argv[a++];
 	}
-	if ((c.packages[0] || c.hostname[0] || c.net[0] || c.dns[0] || c.repo[0]) && !c.profile) {
+	if ((c.packages[0] || c.hostname[0] || c.net[0] || c.dns[0] || c.repo[0] || c.wifi_ssid[0])
+	    && !c.profile) {
 		c.profile = &PROFILES[3]; /* options without a profile: custom */
 	}
 	const char *disk = c.disk;
@@ -626,25 +1031,35 @@ int main(int argc, char **argv)
 		       "  system:    %s (%lu KiB)\n"
 		       "  data:      FAT16, %lu MiB (%sp2)%s\n"
 		       "  packages:  %s\n"
-		       "  from:      %s\n",
+		       "  from:      %s\n"
+		       "  Wi-Fi:     %s\n",
 		       c.profile->title, from, (unsigned long)(total / 1024),
 		       (unsigned long)(data_sectors / 2048), disk,
 		       two_slots ? ", and a spare system slot for osupdate" : "", packages[0] ? packages : "none",
-		       packages[0] ? c.repo : "-");
+		       packages[0] ? c.repo : "-", c.wifi_ssid[0] ? c.wifi_ssid : "none");
 	}
 	printf("The installed system's command line: \"%s\"\n", line);
 	if (!yes && !confirm()) {
 		printf("Nothing was written.\n");
 		return 1;
 	}
+	if (c.wifi_ssid[0]) { /* joined first: packages may come over it */
+		struct wstate w;
+		wifi_read(&w);
+		if ((strcmp(w.state, "connected") || strcmp(w.ssid, c.wifi_ssid))
+		    && wifi_join(c.wifi_ssid, c.wifi_pass) != 0) {
+			return fail("the Wi-Fi network cannot be joined; nothing was written", c.wifi_ssid);
+		}
+	}
 
 	/* The data partition first (formatted, with SETUP.CFG), then the boot
 	 * area, the MBR last: a disk left half-written doesn't look bootable. */
+	char repo_dir[80] = ""; /* the CD's REPO, when the packages come from it */
 	if (c.profile) {
-		/* With packages from the CD: its signed index and every package
-		 * go onto the data partition too, so the CD can come out now;
-		 * setup installs from them and deletes them. */
-		static struct file_in files[MAX_FILES];
+		/* SETUP.CFG says what the installed system needs: install does it
+		 * below, and leaves the file only if that fails, for setup to try
+		 * again at the first start. */
+		static struct file_in files[1];
 		int nfiles = 1;
 		const char *repo = c.repo;
 		char cd[64];
@@ -652,11 +1067,7 @@ int main(int argc, char **argv)
 			if (!find_on_disks("REPO/INDEX.TXT", cd, sizeof(cd))) {
 				return fail("--repo cd, but there is no install CD with a REPO", 0);
 			}
-			nfiles = copy_repo(cd, files + 1, MAX_FILES - 1) + 1;
-			if (nfiles == 1) {
-				return fail("cannot read the CD's REPO", cd);
-			}
-			repo = "disk";
+			snprintf(repo_dir, sizeof(repo_dir), "%s/REPO", cd);
 		}
 		char cfg[1024];
 		int n = snprintf(cfg, sizeof(cfg),
@@ -676,8 +1087,7 @@ int main(int argc, char **argv)
 		name83("SETUP.CFG", files[0].name83);
 		files[0].data = (uint8_t *)cfg;
 		files[0].size = (uint32_t)n;
-		printf("formatting the data partition%s...\n",
-		       nfiles > 1 ? " and copying the CD's packages" : "");
+		printf("formatting the data partition...\n");
 		if (mkfat_format(dst, path, data_start, data_sectors, "MANIOS", files, nfiles, 0)) {
 			return fail("formatting the data partition failed", 0);
 		}
@@ -723,10 +1133,12 @@ int main(int argc, char **argv)
 		return fail("the disk doesn't read back what was written", 0);
 	}
 	close(dst);
+	free(area); /* pkg needs the memory */
+	int later = c.profile ? complete(disk, &c, packages, repo_dir[0] ? repo_dir : c.repo) : 0;
 	printf("ManiOS %s is installed on %s. Remove the CD and restart the machine.\n", version,
 	       disk);
-	if (c.profile && packages[0]) {
-		printf("At its first start, setup installs the packages, then restarts once.\n");
+	if (later) {
+		printf("At its first start, setup tries the rest again, then restarts once.\n");
 	}
 	return 0;
 }
