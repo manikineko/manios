@@ -283,15 +283,18 @@ static struct {
 	struct wifi_bss *out;
 	int nout, max;
 	char note[96];
-	char diag[120];
+	char diag[200];
 	unsigned n_frames, n_mgmt, n_notif, n_badlen, notif_seen;
 	uint8_t first_hdr_types[6];
 	unsigned nhdr;
 	struct cand cand[WIFI_MAX_NETS];
 	/* joining */
 	int jstate;
-	bool authed, assoc_done, keyed, rsn;
+	bool authed, auth_seen, assoc_done, keyed, rsn;
+	bool need_restart; /* a join failed after it was sent: the firmware may be half-joined */
 	uint16_t assoc_status, assoc_id;
+	char jlog[48]; /* the join's notices, "type.state ..." */
+	unsigned jlog_len;
 	struct cand cur;
 	struct wpa wpa;
 	uint16_t txseq;
@@ -977,6 +980,7 @@ static int ensure_up(void)
 		return rc;
 	}
 	sc.up = true;
+	sc.need_restart = false;
 	set_note(sc.radio ? "" : "radio is off (the wireless switch?)");
 	kprintf("iwi: up, %02x:%02x:%02x:%02x:%02x:%02x%s\n", sc.mac[0], sc.mac[1], sc.mac[2], sc.mac[3],
 	        sc.mac[4], sc.mac[5], sc.radio ? "" : ", radio off");
@@ -1269,12 +1273,22 @@ static void rx_notif(const uint8_t *n, unsigned len)
 	}
 	sc.n_notif++;
 	sc.notif_seen |= 1u << (nf->type & 31);
+	if (sc.jstate != J_NONE && nf->type != NOTIF_SCAN_COMPLETE && sc.jlog_len + 9 < sizeof(sc.jlog)) {
+		char e[10];
+		int k = ksnprintf(e, sizeof(e), "%u.%u ", nf->type, avail ? pl[0] : 0);
+		/* the same notice again and again (a beacon report) is logged once */
+		if (sc.jlog_len < (unsigned)k || memcmp(sc.jlog + sc.jlog_len - k, e, (size_t)k) != 0) {
+			memcpy(sc.jlog + sc.jlog_len, e, (size_t)k + 1);
+			sc.jlog_len += (unsigned)k;
+		}
+	}
 	switch (nf->type) {
 	case NOTIF_SCAN_COMPLETE:
 		sc.scan_done = true;
 		break;
 	case NOTIF_AUTHENTICATION:
 		/* 1..4 are steps on the way (frame sent, answer seen); 0 failed */
+		sc.auth_seen = true;
 		if (pl[0] == AUTHENTICATED) {
 			sc.authed = true;
 		} else if (pl[0] == 0 && sc.jstate >= J_ASSOCIATING) {
@@ -1405,6 +1419,30 @@ static void iwi_service(void *unused)
 
 /* --- scanning ----------------------------------------------------------------- */
 
+static int scan_locked(struct wifi_bss *out, int max_nets);
+
+/* A fresh start of the adapter: reset, firmware, configuration. Caller
+ * holds `lock` and has set `busy`. */
+static int restart(void)
+{
+	kprintf("iwi: restarting the adapter\n");
+	csr_w(CSR_INTR_MASK, 0);
+	sc.up = false;
+	sc.jstate = J_NONE;
+	sc.keyed = false;
+	sc.ifc.ip = sc.ifc.gateway = sc.ifc.netmask = 0;
+	int rc = bring_up();
+	if (rc != 0) {
+		sc.failed = true;
+		kprintf("iwi: %s\n", sc.note);
+		csr_w(CSR_INTR_MASK, 0);
+		return rc;
+	}
+	sc.up = true;
+	sc.need_restart = false;
+	return 0;
+}
+
 static int iwi_scan(struct wifi_bss *out, int max_nets)
 {
 	if (ensure_up() != 0) {
@@ -1427,9 +1465,24 @@ static int iwi_scan(struct wifi_bss *out, int max_nets)
 			out[i].channel = sc.cand[i].chan;
 		}
 		sc.busy = false;
-	mutex_unlock(&lock);
+		mutex_unlock(&lock);
 		return n;
 	}
+	if (sc.need_restart && restart() != 0) {
+		sc.busy = false;
+		mutex_unlock(&lock);
+		return 0;
+	}
+	int n = scan_locked(out, max_nets);
+	sc.busy = false;
+	mutex_unlock(&lock);
+	return n;
+}
+
+/* One scan of channels 1-13 into `out` and sc.cand. Caller holds `lock`
+ * and has set `busy`. */
+static int scan_locked(struct wifi_bss *out, int max_nets)
+{
 	sc.out = out;
 	sc.max = max_nets;
 	sc.nout = 0;
@@ -1447,8 +1500,7 @@ static int iwi_scan(struct wifi_bss *out, int max_nets)
 		s.channels[ch] = (uint8_t)ch;
 	}
 	if (send_cmd(CMD_SCAN, &s, sizeof(s), false) != 0) {
-		sc.busy = false;
-	mutex_unlock(&lock);
+		sc.scanning = false;
 		return 0;
 	}
 	for (uint64_t end = ms_from_now(8000); !sc.scan_done && !past(end);) {
@@ -1471,26 +1523,10 @@ static int iwi_scan(struct wifi_bss *out, int max_nets)
 	} else if (sc.scan_done) {
 		set_note("");
 	}
-	int n = sc.nout;
-	sc.busy = false;
-	mutex_unlock(&lock);
-	return n;
+	return sc.nout;
 }
 
 /* --- joining ----------------------------------------------------------------- */
-
-static bool wait_for(bool *flag, unsigned ms)
-{
-	for (uint64_t end = ms_from_now(ms); !*flag && !past(end);) {
-		service_pending();
-		rx_poll();
-		if (sc.pending & INTR_FATAL_ERROR) {
-			return false;
-		}
-		timer_sleep_ms(1);
-	}
-	return *flag;
-}
 
 static bool wait_run(unsigned ms)
 {
@@ -1519,9 +1555,9 @@ static int join(const struct cand *c, const char *pass)
 	sc.n_dataframes = sc.n_eapol = sc.n_eapol_bad = sc.n_eapol_tx = sc.n_dec_fail = 0;
 	int rc = join_inner(c, pass);
 	ksnprintf(sc.diag, sizeof(sc.diag),
-	          "join: authed=%d assoc=%d status=%u aid=%u data=%u eapol=%u in/%u out bad=%u keyed=%d decfail=%u",
+	          "join: auth=%d assoc=%d st=%u aid=%u data=%u eapol=%u/%u bad=%u keyed=%d dec=%u; notices %s",
 	          sc.authed, sc.assoc_done, sc.assoc_status, sc.assoc_id, sc.n_dataframes, sc.n_eapol,
-	          sc.n_eapol_tx, sc.n_eapol_bad, sc.keyed, sc.n_dec_fail);
+	          sc.n_eapol_tx, sc.n_eapol_bad, sc.keyed, sc.n_dec_fail, sc.jlog[0] ? sc.jlog : "none");
 	kprintf("iwi: %s\n", sc.diag);
 	return rc;
 }
@@ -1532,9 +1568,11 @@ static int join_inner(const struct cand *c, const char *pass)
 	sc.cur = *c;
 	sc.rsn = c->sec >= 2;
 	sc.keyed = false;
-	sc.authed = sc.assoc_done = false;
+	sc.authed = sc.auth_seen = sc.assoc_done = false;
 	sc.assoc_status = sc.assoc_id = 0;
 	sc.rxq_head = sc.rxq_tail = 0;
+	sc.jlog[0] = '\0';
+	sc.jlog_len = 0;
 	if (sc.rsn) {
 		stage("deriving the key from the passphrase");
 		uint8_t pmk[32];
@@ -1581,6 +1619,7 @@ static int join_inner(const struct cand *c, const char *pass)
 	memcpy(a.bssid, c->bssid, 6);
 	memcpy(a.tstamp, c->tstamp, 8);
 	a.capinfo = (uint16_t)(0x0001 | (c->cap & 0x0020) | 0x0400);
+	a.plen = (c->cap & 0x0020) ? 0x04 : 0; /* short preamble, as the access point allows */
 	a.lintval = 10;
 	a.intval = c->intval;
 	memcpy(a.dst, c->bssid, 6);
@@ -1590,7 +1629,19 @@ static int join_inner(const struct cand *c, const char *pass)
 		sc.jstate = J_NONE;
 		return rc;
 	}
-	if (!wait_for(&sc.assoc_done, 10000)) {
+	/* up to 10 s; but 5 s without any authentication notice means the
+	 * firmware never got going, and a fresh start is the better bet */
+	uint64_t t0 = timer_uptime_ms();
+	while (!sc.assoc_done && !(sc.pending & INTR_FATAL_ERROR)) {
+		uint64_t el = timer_uptime_ms() - t0;
+		if (el >= 10000 || (el >= 5000 && !sc.auth_seen)) {
+			break;
+		}
+		timer_sleep_ms(1);
+		service_pending();
+		rx_poll();
+	}
+	if (!sc.assoc_done) {
 		sc.jstate = J_NONE;
 		if (sc.pending & INTR_FATAL_ERROR) {
 			return -EIO; /* the caller notes the crash */
@@ -1678,20 +1729,42 @@ static int iwi_connect(const char *ssid, const char *pass)
 	sc.busy = true;
 	int idx = pick(ssid, pass);
 	int rc = idx < 0 ? idx : 0;
-	if (idx >= 0) {
-		if (sc.jstate != J_NONE) {
-			struct associate_cmd a;
-			memset(&a, 0, sizeof(a));
-			a.type = ASSOC_DISASSOCIATE;
-			memcpy(a.bssid, sc.cur.bssid, 6);
-			memcpy(a.dst, sc.cur.bssid, 6);
-			send_cmd(CMD_ASSOCIATE, &a, sizeof(a), true);
-			sc.jstate = J_NONE;
+	/* As OpenBSD's driver does: each association follows a scan in a
+	 * firmware that has not tried to join before. After a failed or
+	 * earlier join, or a crash, the adapter starts afresh; then a scan
+	 * (the access point's channel and clock, as they are now); then the
+	 * join. Tried twice when the access point did not answer at all. */
+	for (int attempt = 0; idx >= 0 && attempt < 2; attempt++) {
+		if (attempt > 0 || sc.need_restart || sc.jstate != J_NONE || !sc.up) {
+			stage("restarting the adapter");
+			if ((rc = restart()) != 0) {
+				break;
+			}
+		}
+		stage("scanning");
+		static struct wifi_bss fresh[WIFI_MAX_NETS];
+		scan_locked(fresh, WIFI_MAX_NETS);
+		if (!sc.up) { /* it crashed while scanning: the next attempt starts it again */
+			rc = -EIO;
+			continue;
+		}
+		if ((idx = pick(ssid, pass)) < 0) {
+			rc = idx;
+			if (rc == -ENOENT) {
+				set_note("the network was not found by a new scan");
+			}
+			break;
 		}
 		rc = join(&sc.cand[idx], pass ? pass : "");
-	}
-	if (rc != 0 && (sc.pending & INTR_FATAL_ERROR)) {
-		note_crash();
+		if (rc == 0) {
+			break;
+		}
+		sc.need_restart = true;
+		if (sc.pending & INTR_FATAL_ERROR) {
+			note_crash();
+		} else if (sc.auth_seen) {
+			break; /* it answered: trying again would end the same way */
+		}
 	}
 	if (rc == 0) {
 		sc.ifc.ip = sc.ifc.gateway = sc.ifc.netmask = 0;
@@ -1741,12 +1814,8 @@ static const char *iwi_status(void)
 	ksnprintf(both, sizeof(both), "%s%s%s", sc.note, sc.note[0] && sc.diag[0] ? "; " : "", sc.diag);
 	if (sc.up || sc.n_irq) {
 		size_t n = strlen(both);
-		/* why interrupts may not come: the line's trigger mode (the
-		 * chipset's ELCR) and whether the card holds its pin now */
-		unsigned elcr = inb(0x4d0) | (unsigned)inb(0x4d1) << 8;
-		bool pin = (pci_read32(sc.pci, 0x04) >> 16) & 0x08;
-		ksnprintf(both + n, sizeof(both) - n, "%sirqs=%u (%d %s, pin %s)", both[0] ? "; " : "", sc.n_irq,
-		          sc.pci->irq, (elcr >> sc.pci->irq) & 1 ? "level" : "edge", pin ? "up" : "down");
+		/* none come on the HP (IRQ 11, level-triggered): it is polled */
+		ksnprintf(both + n, sizeof(both) - n, "%sirqs=%u", both[0] ? "; " : "", sc.n_irq);
 	}
 	return both;
 }
