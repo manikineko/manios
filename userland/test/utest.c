@@ -73,14 +73,15 @@ static int run(const char *path, const char *arg)
 	return status;
 }
 
-/* Digits only, and a time after 2020. */
+/* Digits only. Not "a time after 2020": a real machine's CMOS clock can
+ * be anything (a flat battery gives 1980 or 2000), and a self-test that
+ * panics the boot over the date would make the OS unbootable there. */
 static int strtol_ok(const char *s)
 {
-	long v = 0;
+	const char *digits = s;
 	for (; *s >= '0' && *s <= '9'; s++) {
-		v = v * 10 + (*s - '0');
 	}
-	return *s == '\n' && v > 1577836800;
+	return s > digits && *s == '\n';
 }
 
 static int exists(const char *path)
