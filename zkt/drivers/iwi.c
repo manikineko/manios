@@ -35,6 +35,7 @@
 #include <stdint.h>
 #include "kpage.h"
 #include "heap.h"
+#include "cpu.h"
 #include "io.h"
 #include "irq.h"
 #include "kerrno.h"
@@ -270,7 +271,8 @@ static struct {
 	uintptr_t tx_phys[4];
 	uint8_t *rx_page[RX_RING_COUNT / 2]; /* a page holds two 2 KB buffers */
 	uintptr_t rx_page_phys[RX_RING_COUNT / 2];
-	unsigned cmd_cur, cmd_next, cmd_queued, rx_cur;
+	unsigned cmd_cur, rx_cur;
+	bool cmd_inflight;
 	volatile uint32_t pending; /* interrupt bits seen, not yet handled */
 	bool radio;
 	bool scan_done, scanning;
@@ -672,33 +674,41 @@ static int find_firmware(uint8_t *buf, size_t max)
 
 /* --- the command ring -------------------------------------------------- */
 
-static void ack_command_done(void)
+#define CSR_CMD_RIDX 0x0280
+
+/* A command is finished when the card says so (the interrupt) or has read
+ * past it (its read index): either is enough, so one lost interrupt can
+ * not leave the driver waiting for ever. */
+static bool cmd_finished(void)
 {
-	sc.cmd_next = (sc.cmd_next + 1) % CMD_RING_COUNT;
-	if (--sc.cmd_queued > 0) {
-		csr_w(CSR_CMD_WIDX, sc.cmd_next);
-	}
+	return !sc.cmd_inflight || (csr_r(CSR_CMD_RIDX) % CMD_RING_COUNT) == sc.cmd_cur;
 }
 
-/* Handles what the interrupt (or polling) has noted: a finished command. */
 static void service_pending(void)
 {
+	uint32_t flags = cpu_irq_save(); /* the interrupt handler ORs into `pending` too */
 	uint32_t r = csr_r(CSR_INTR);
 	if (r && r != 0xffffffffu) {
 		csr_w(CSR_INTR, r);
 		sc.pending |= r;
 	}
-	if (sc.pending & INTR_CMD_DONE) {
-		sc.pending &= ~INTR_CMD_DONE;
-		if (sc.cmd_queued) {
-			ack_command_done();
-		}
+	bool done = (sc.pending & INTR_CMD_DONE) != 0;
+	sc.pending &= ~(INTR_CMD_DONE | INTR_TX_DONE);
+	cpu_irq_restore(flags);
+	if (done || cmd_finished()) {
+		sc.cmd_inflight = false;
 	}
-	sc.pending &= ~INTR_TX_DONE;
 }
 
 static int send_cmd(uint8_t type, const void *data, uint8_t len, bool wait)
 {
+	/* one command at a time: the previous one must be done */
+	for (int t = 0; t < 2000 && sc.cmd_inflight; t++) {
+		service_pending();
+		if (sc.cmd_inflight) {
+			timer_sleep_ms(1);
+		}
+	}
 	struct cmd_desc *d = &sc.cmd[sc.cmd_cur];
 	memset(d, 0, sizeof(*d));
 	d->hdr.type = HDR_TYPE_COMMAND;
@@ -709,16 +719,14 @@ static int send_cmd(uint8_t type, const void *data, uint8_t len, bool wait)
 		memcpy(d->data, data, len);
 	}
 	sc.cmd_cur = (sc.cmd_cur + 1) % CMD_RING_COUNT;
-	if (++sc.cmd_queued == 1) {
-		sc.cmd_next = sc.cmd_cur;
-		csr_w(CSR_CMD_WIDX, sc.cmd_next);
-	}
+	sc.cmd_inflight = true;
+	csr_w(CSR_CMD_WIDX, sc.cmd_cur);
 	if (!wait) {
 		return 0;
 	}
-	for (int t = 0; t < 1000; t++) {
+	for (int t = 0; t < 3000; t++) {
 		service_pending();
-		if (sc.cmd_queued == 0) {
+		if (!sc.cmd_inflight) {
 			return 0;
 		}
 		if (sc.pending & INTR_FATAL_ERROR) {
@@ -726,7 +734,10 @@ static int send_cmd(uint8_t type, const void *data, uint8_t len, bool wait)
 		}
 		timer_sleep_ms(1);
 	}
-	set_note("a command was not answered");
+	ksnprintf(sc.note, sizeof(sc.note), "command %u was not answered (intr %x, ridx %u/%u)", type,
+	          (unsigned)sc.pending, (unsigned)csr_r(CSR_CMD_RIDX), sc.cmd_cur);
+	kprintf("iwi: %s\n", sc.note);
+	sc.cmd_inflight = false;
 	return -ETIMEDOUT;
 }
 
@@ -860,7 +871,8 @@ static int bring_up(void)
 		set_note("no memory for the rings");
 		return -ENOMEM;
 	}
-	sc.cmd_cur = sc.cmd_next = sc.cmd_queued = sc.rx_cur = 0;
+	sc.cmd_cur = sc.rx_cur = 0;
+	sc.cmd_inflight = false;
 
 	if ((rc = load_firmware(boot, bootsz)) != 0 || (rc = load_ucode(ucode, ucodesz)) != 0) {
 		kfree(file);
