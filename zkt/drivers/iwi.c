@@ -209,6 +209,10 @@ static struct {
 	struct wifi_bss *out;
 	int nout, max;
 	char note[64];
+	char diag[120];
+	unsigned n_frames, n_mgmt, n_notif, n_badlen, notif_seen;
+	uint8_t first_hdr_types[6];
+	unsigned nhdr;
 } sc;
 
 /* --- registers ------------------------------------------------------ */
@@ -804,9 +808,11 @@ static void note_bss(const uint8_t *f, unsigned len, int dbm)
 	}
 	unsigned fc = (unsigned)f[0] | (unsigned)f[1] << 8;
 	unsigned type = (fc >> 2) & 3, subtype = (fc >> 4) & 15;
+	sc.n_frames++;
 	if (type != 0 || (subtype != 8 && subtype != 5)) { /* beacon or probe response */
 		return;
 	}
+	sc.n_mgmt++;
 	unsigned cap = (unsigned)f[34] | (unsigned)f[35] << 8;
 	char ssid[WIFI_SSID_MAX + 1] = "";
 	int chan = 0, sec = (cap & 0x10) ? 1 : 0; /* privacy bit: WEP, unless an RSN/WPA IE says more */
@@ -867,6 +873,9 @@ static void rx_poll(void)
 	while (sc.rx_cur != hw) {
 		const uint8_t *buf = sc.rx + (size_t)sc.rx_cur * RX_BUF_BYTES;
 		const struct hdr *h = (const struct hdr *)buf;
+		if (sc.nhdr < sizeof(sc.first_hdr_types)) {
+			sc.first_hdr_types[sc.nhdr++] = h->type;
+		}
 		if (h->type == HDR_TYPE_FRAME) {
 			const struct rx_frame *fr = (const struct rx_frame *)(buf + sizeof(*h));
 			unsigned len = fr->len;
@@ -875,6 +884,8 @@ static void rx_poll(void)
 			}
 		} else if (h->type == HDR_TYPE_NOTIF) {
 			const struct notif *nf = (const struct notif *)(buf + sizeof(*h));
+			sc.n_notif++;
+			sc.notif_seen |= 1u << (nf->type & 31);
 			if (nf->type == NOTIF_SCAN_COMPLETE) {
 				sc.scan_done = true;
 			}
@@ -897,6 +908,8 @@ static int iwi_scan(struct wifi_bss *out, int max_nets)
 	sc.max = max_nets;
 	sc.nout = 0;
 	sc.scan_done = false;
+	sc.n_frames = sc.n_mgmt = sc.n_notif = sc.nhdr = 0;
+	sc.notif_seen = 0;
 	struct scan_cmd s;
 	memset(&s, 0, sizeof(s));
 	s.broadcast = 60;
@@ -921,6 +934,11 @@ static int iwi_scan(struct wifi_bss *out, int max_nets)
 	}
 	service_pending();
 	rx_poll();
+	ksnprintf(sc.diag, sizeof(sc.diag), "scan: done=%d rx=%u frames=%u mgmt=%u notif=%u kinds=%x intr=%x ridx=%u hdr=%u,%u,%u",
+	          sc.scan_done, sc.rx_cur, sc.n_frames, sc.n_mgmt, sc.n_notif, sc.notif_seen,
+	          (unsigned)sc.pending, (unsigned)csr_r(CSR_RX_RIDX), sc.first_hdr_types[0],
+	          sc.first_hdr_types[1], sc.first_hdr_types[2]);
+	kprintf("iwi: %s\n", sc.diag);
 	if (!sc.scan_done && !sc.failed) {
 		set_note("the scan did not finish");
 	} else if (sc.scan_done) {
@@ -943,7 +961,9 @@ static void iwi_disconnect(void)
 
 static const char *iwi_status(void)
 {
-	return sc.note;
+	static char both[200];
+	ksnprintf(both, sizeof(both), "%s%s%s", sc.note, sc.note[0] && sc.diag[0] ? "; " : "", sc.diag);
+	return both;
 }
 
 static const struct wifi_driver drv = { "iwi (Intel PRO/Wireless 2200BG)", iwi_scan, iwi_connect,
