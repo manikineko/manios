@@ -138,7 +138,7 @@ struct desktop {
 	int set_tab;
 	bool set_show_pass;
 	char set_pass[PASS_MAX + 1];
-	char set_status[48];
+	char set_status[96];
 	int menu_power_arm;         /* 1: Restart was picked once in the F1 menu, 2: Power off */
 	uint32_t menu_power_until;  /* ...pick it again before this (uptime ms) to do it */
 	int set_power_arm;          /* 1: Reboot was clicked once, 2: Power Off */
@@ -146,6 +146,9 @@ struct desktop {
 	const char *exit_action;    /* run once ManiDE has closed and the chime has played */
 	int wifi_sel;
 	char wifi_pass[PASS_MAX + 1];
+	bool wifi_joining;      /* a background join was started; Settings follows it */
+	char wifi_join_ssid[33];
+	uint32_t wifi_poll_at;  /* uptime ms of the next look at /dev/wifi */
 };
 
 extern struct desktop D;
@@ -254,6 +257,7 @@ void draw_lock(struct gfx_canvas *c);
 void settings_open(void);
 void settings_key(int key);
 void settings_click(int x, int y);
+void settings_tick(void); /* follows a Wi-Fi join that runs in the background */
 void draw_settings(struct gfx_canvas *c);
 
 #endif

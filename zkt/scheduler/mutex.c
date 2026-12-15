@@ -17,6 +17,20 @@ void mutex_lock(struct mutex *m)
 	cpu_irq_restore(flags);
 }
 
+bool mutex_trylock(struct mutex *m)
+{
+	uint32_t flags = cpu_irq_save();
+	if (m->owner == thread_current()) {
+		panic("mutex_trylock: already held by this thread");
+	}
+	bool got = !m->owner;
+	if (got) {
+		m->owner = thread_current();
+	}
+	cpu_irq_restore(flags);
+	return got;
+}
+
 void mutex_unlock(struct mutex *m)
 {
 	uint32_t flags = cpu_irq_save();

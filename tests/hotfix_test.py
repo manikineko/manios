@@ -49,8 +49,14 @@ def main():
         run_command(m, "serial", "cat /dev/wifi", ["state disconnected"])
         print("PASS: /dev/wifi", flush=True)
         run_command(m, "serial", "cat /dev/wifi", ["net Office\\ Corp WPA2"])
-        run_command(m, "serial", "echo 'connect Office\\ Corp secret123' > /dev/wifi", [])
-        run_command(m, "serial", "cat /dev/wifi", ["state connected", "ssid Office Corp"])
+        # too short: refused at once, no join starts
+        run_command(m, "serial", "echo 'connect Office\\ Corp short' > /dev/wifi; cat /dev/wifi",
+                    ["state disconnected", "!state connecting"])
+        # a scan in the middle is refused (EBUSY): the join goes on
+        run_command(m, "serial", "echo 'connect Office\\ Corp secret123' > /dev/wifi; "
+                    "echo scan > /dev/wifi; cat /dev/wifi", ["state connecting", "ssid Office Corp"])
+        print("PASS: a join runs in the background; commands wait for it", flush=True)
+        run_command(m, "serial", "sleep 3; cat /dev/wifi", ["state connected", "ssid Office Corp"])
         print("PASS: a network name with a space is listed and joined", flush=True)
     except (TestFailure, OSError) as e:
         print(f"FAIL: {e}", flush=True)

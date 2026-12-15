@@ -282,7 +282,7 @@ static struct {
 	bool service_started;
 	struct wifi_bss *out;
 	int nout, max;
-	char note[64];
+	char note[96];
 	char diag[120];
 	unsigned n_frames, n_mgmt, n_notif, n_badlen, notif_seen;
 	uint8_t first_hdr_types[6];
@@ -356,6 +356,19 @@ static void udelay(unsigned us)
 	while (us--) {
 		io_wait();
 	}
+}
+
+/* The timer ticks at 100 Hz: timer_sleep_ms(1) sleeps 10-20 ms. Waits
+ * are therefore deadlines on the uptime clock, never counts of sleeps
+ * (a "3000 x 1 ms" loop was 45 s on the HP and froze Settings). */
+static uint64_t ms_from_now(unsigned ms)
+{
+	return timer_uptime_ms() + ms;
+}
+
+static bool past(uint64_t deadline)
+{
+	return timer_uptime_ms() >= deadline;
 }
 
 static void set_note(const char *s)
@@ -522,7 +535,7 @@ static uint32_t le32(const uint8_t *p)
 /* Waits for interrupt bits, up to `ms`; returns whether `bits` came. */
 static bool wait_bits(uint32_t bits, unsigned ms)
 {
-	for (unsigned t = 0; t < ms; t++) {
+	for (uint64_t end = ms_from_now(ms); !past(end);) {
 		uint32_t r = csr_r(CSR_INTR);
 		if (r && r != 0xffffffffu) { /* polled too, in case the line is not ours */
 			csr_w(CSR_INTR, r);
@@ -708,7 +721,7 @@ static void service_pending(void)
 static int send_cmd(uint8_t type, const void *data, uint8_t len, bool wait)
 {
 	/* one command at a time: the previous one must be done */
-	for (int t = 0; t < 2000 && sc.cmd_inflight; t++) {
+	for (uint64_t end = ms_from_now(2000); sc.cmd_inflight && !past(end);) {
 		service_pending();
 		if (sc.cmd_inflight) {
 			timer_sleep_ms(1);
@@ -729,7 +742,7 @@ static int send_cmd(uint8_t type, const void *data, uint8_t len, bool wait)
 	if (!wait) {
 		return 0;
 	}
-	for (int t = 0; t < 3000; t++) {
+	for (uint64_t end = ms_from_now(3000); !past(end);) {
 		service_pending();
 		if (!sc.cmd_inflight) {
 			return 0;
@@ -1315,20 +1328,23 @@ static void iwi_poll(struct netif *ifc)
 {
 	(void)ifc;
 	static uint8_t frame[ETH_FRAME_MAX + 8];
-	if (!sc.up || sc.busy) {
-		return;
+	if (!sc.up || sc.busy || !mutex_trylock(&lock)) {
+		return; /* a scan or join has the card and reads it itself */
 	}
-	mutex_lock(&lock);
-	service_pending();
-	if (sc.pending & INTR_FATAL_ERROR) {
-		note_crash();
-		mutex_unlock(&lock);
-		return;
+	if (sc.up && !sc.busy) {
+		service_pending();
+		if (sc.pending & INTR_FATAL_ERROR) {
+			note_crash();
+			mutex_unlock(&lock);
+			return;
+		}
+		rx_poll();
 	}
-	rx_poll();
 	mutex_unlock(&lock);
 	for (;;) {
-		mutex_lock(&lock);
+		if (!mutex_trylock(&lock)) {
+			return; /* whoever has it notifies again when frames wait */
+		}
 		if (sc.rxq_tail == sc.rxq_head) {
 			mutex_unlock(&lock);
 			return;
@@ -1349,10 +1365,9 @@ static void iwi_service(void *unused)
 	(void)unused;
 	for (;;) {
 		timer_sleep_ms(sc.jstate == J_RUN ? 5 : 20);
-		if (!sc.up || sc.busy) {
+		if (!sc.up || sc.busy || !mutex_trylock(&lock)) {
 			continue;
 		}
-		mutex_lock(&lock);
 		bool have = false;
 		if (sc.up && !sc.busy) {
 			service_pending();
@@ -1418,7 +1433,7 @@ static int iwi_scan(struct wifi_bss *out, int max_nets)
 	mutex_unlock(&lock);
 		return 0;
 	}
-	for (int t = 0; t < 6000 && !sc.scan_done; t++) {
+	for (uint64_t end = ms_from_now(8000); !sc.scan_done && !past(end);) {
 		service_pending();
 		rx_poll();
 		if (sc.pending & INTR_FATAL_ERROR) {
@@ -1448,25 +1463,35 @@ static int iwi_scan(struct wifi_bss *out, int max_nets)
 
 static bool wait_for(bool *flag, unsigned ms)
 {
-	for (unsigned t = 0; t < ms && !*flag; t += 2) {
+	for (uint64_t end = ms_from_now(ms); !*flag && !past(end);) {
 		service_pending();
 		rx_poll();
-		timer_sleep_ms(2);
+		if (sc.pending & INTR_FATAL_ERROR) {
+			return false;
+		}
+		timer_sleep_ms(1);
 	}
 	return *flag;
 }
 
 static bool wait_run(unsigned ms)
 {
-	for (unsigned t = 0; t < ms && sc.jstate != J_RUN; t += 2) {
+	for (uint64_t end = ms_from_now(ms); sc.jstate != J_RUN && !past(end);) {
 		service_pending();
 		rx_poll();
-		if (sc.jstate == J_NONE) {
+		if (sc.jstate == J_NONE || (sc.pending & INTR_FATAL_ERROR)) {
 			return false;
 		}
-		timer_sleep_ms(2);
+		timer_sleep_ms(1);
 	}
 	return sc.jstate == J_RUN;
+}
+
+/* What the join is doing, for Settings (the note) and the console. */
+static void stage(const char *what)
+{
+	ksnprintf(sc.note, sizeof(sc.note), "joining %s: %s", sc.cur.ssid, what);
+	kprintf("iwi: %s\n", sc.note);
 }
 
 static int join_inner(const struct cand *c, const char *pass);
@@ -1492,11 +1517,13 @@ static int join_inner(const struct cand *c, const char *pass)
 	sc.assoc_status = 0;
 	sc.rxq_head = sc.rxq_tail = 0;
 	if (sc.rsn) {
+		stage("deriving the key from the passphrase");
 		uint8_t pmk[32];
 		wpa_pmk(pass, (const uint8_t *)c->ssid, strlen(c->ssid), pmk);
 		wpa_start(&sc.wpa, pmk, c->bssid, sc.mac);
 		memset(pmk, 0, sizeof(pmk));
 	}
+	stage("setting up the adapter");
 	struct config_cmd cfg;
 	memset(&cfg, 0, sizeof(cfg));
 	cfg.multicast_enabled = 1;
@@ -1539,12 +1566,16 @@ static int join_inner(const struct cand *c, const char *pass)
 	a.intval = c->intval;
 	memcpy(a.dst, c->bssid, 6);
 	sc.jstate = J_ASSOCIATING;
+	stage("associating");
 	if ((rc = send_cmd(CMD_ASSOCIATE, &a, sizeof(a), true)) != 0) {
 		sc.jstate = J_NONE;
 		return rc;
 	}
 	if (!wait_for(&sc.assoc_done, 10000)) {
 		sc.jstate = J_NONE;
+		if (sc.pending & INTR_FATAL_ERROR) {
+			return -EIO; /* the caller notes the crash */
+		}
 		set_note(sc.authed ? "the access point did not accept the association"
 		                   : "the access point did not answer");
 		return -ETIMEDOUT;
@@ -1559,14 +1590,60 @@ static int join_inner(const struct cand *c, const char *pass)
 		return 0;
 	}
 	sc.jstate = J_EAPOL;
+	stage("WPA2 handshake");
 	if (!wait_run(8000)) {
 		sc.jstate = J_NONE;
-		set_note("the WPA2 handshake failed: wrong passphrase?");
-		return -EACCES;
+		if (sc.pending & INTR_FATAL_ERROR) {
+			return -EIO;
+		}
+		set_note(sc.n_eapol ? "the WPA2 handshake failed: wrong passphrase?"
+		                    : "the access point never started the WPA2 handshake");
+		return sc.n_eapol ? -EACCES : -ETIMEDOUT;
 	}
 	return 0;
 }
 
+/* Which scanned network `ssid` is and whether it can be joined with
+ * `pass`: its index, or why not. Caller holds `lock`. */
+static int pick(const char *ssid, const char *pass)
+{
+	int idx = -1;
+	for (int i = 0; i < WIFI_MAX_NETS; i++) {
+		if (sc.cand[i].ssid[0] && !strcmp(sc.cand[i].ssid, ssid)) {
+			idx = i;
+			break;
+		}
+	}
+	if (idx < 0) {
+		return -ENOENT; /* scan first */
+	}
+	if (sc.cand[idx].sec == 1 || sc.cand[idx].sec == 2 || (sc.cand[idx].sec == 3 && !sc.cand[idx].ccmp)) {
+		set_note("only open and WPA2-AES (CCMP) networks are supported");
+		return -ENOSYS;
+	}
+	if (sc.cand[idx].sec == 3 && (!pass || strlen(pass) < 8 || strlen(pass) > 64)) {
+		return -EACCES;
+	}
+	return idx;
+}
+
+/* Quick, from the last scan: /dev/wifi asks before it starts a join. */
+static int iwi_check(const char *ssid, const char *pass)
+{
+	if (!sc.up) {
+		return -ENOENT; /* never scanned */
+	}
+	if (!sc.radio) {
+		set_note("radio is off (the wireless switch?)");
+		return -ENETUNREACH;
+	}
+	mutex_lock(&lock);
+	int rc = pick(ssid, pass);
+	mutex_unlock(&lock);
+	return rc < 0 ? rc : 0;
+}
+
+/* Runs in /dev/wifi's join thread: may take half a minute. */
 static int iwi_connect(const char *ssid, const char *pass)
 {
 	if (ensure_up() != 0) {
@@ -1578,24 +1655,9 @@ static int iwi_connect(const char *ssid, const char *pass)
 	}
 	mutex_lock(&lock);
 	sc.busy = true;
-	int idx = -1;
-	for (int i = 0; i < WIFI_MAX_NETS; i++) {
-		if (sc.cand[i].ssid[0] && !strcmp(sc.cand[i].ssid, ssid)) {
-			idx = i;
-			break;
-		}
-	}
-	int rc;
-	if (idx < 0) {
-		rc = -ENOENT; /* scan first */
-	} else if (sc.cand[idx].sec == 1 || sc.cand[idx].sec == 2
-	           || (sc.cand[idx].sec == 3 && !sc.cand[idx].ccmp)) {
-		set_note("only open and WPA2-AES (CCMP) networks are supported");
-		rc = -ENOSYS;
-	} else if (sc.cand[idx].sec == 3
-	           && (!pass || strlen(pass) < 8 || strlen(pass) > 64)) {
-		rc = -EACCES;
-	} else {
+	int idx = pick(ssid, pass);
+	int rc = idx < 0 ? idx : 0;
+	if (idx >= 0) {
 		if (sc.jstate != J_NONE) {
 			struct associate_cmd a;
 			memset(&a, 0, sizeof(a));
@@ -1607,16 +1669,19 @@ static int iwi_connect(const char *ssid, const char *pass)
 		}
 		rc = join(&sc.cand[idx], pass ? pass : "");
 	}
+	if (rc != 0 && (sc.pending & INTR_FATAL_ERROR)) {
+		note_crash();
+	}
 	if (rc == 0) {
-		set_note("connected");
 		sc.ifc.ip = sc.ifc.gateway = sc.ifc.netmask = 0;
+		stage("asking for an address (DHCP)");
 	}
 	sc.busy = false;
 	mutex_unlock(&lock);
 	netif_notify(); /* whatever arrived while this thread had the card */
 	if (rc == 0) {
 		dhcp_start(&sc.ifc);
-		for (int t = 0; t < 200 && !dhcp_leased(); t++) { /* up to 10 s */
+		for (uint64_t end = ms_from_now(10000); !dhcp_leased() && !past(end);) {
 			timer_sleep_ms(50);
 		}
 		/* the boot-time stand-in address of an interface without a cable would win the route */
@@ -1651,7 +1716,7 @@ static void iwi_disconnect(void)
 
 static const char *iwi_status(void)
 {
-	static char both[220];
+	static char both[256];
 	ksnprintf(both, sizeof(both), "%s%s%s", sc.note, sc.note[0] && sc.diag[0] ? "; " : "", sc.diag);
 	if (sc.up || sc.n_irq) {
 		size_t n = strlen(both);
@@ -1661,7 +1726,7 @@ static const char *iwi_status(void)
 }
 
 static const struct wifi_driver drv = { "iwi (Intel PRO/Wireless 2200BG)", iwi_scan, iwi_connect,
-	                                    iwi_disconnect, iwi_status };
+	                                    iwi_disconnect, iwi_status, iwi_check };
 
 /* The adapter is found at boot and left alone until a scan asks for it. */
 void iwi_probe(void)

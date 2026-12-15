@@ -267,6 +267,7 @@ static void step(int timeout_ms)
 		D.osd_until = 0;
 		damage(osd_rect());
 	}
+	settings_tick();
 	reap_children();
 	compose();
 }

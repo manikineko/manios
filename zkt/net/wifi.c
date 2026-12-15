@@ -6,6 +6,13 @@
  *   connect SSID [PASSPHRASE]
  *   disconnect
  *
+ * A join runs in the background (the virtual networks' too, and those of
+ * any hardware driver with a check() hook): the connect command returns
+ * once the request is accepted, "state connecting" is read until the join
+ * ends, and then "state connected" or, after a failure, "state
+ * disconnected" with "error ERRNO". While a join runs, every command is
+ * refused with EBUSY.
+ *
  * If a real 802.11 PCI/USB driver calls wifi_register_driver(), /dev/wifi
  * delegates to it; otherwise it exposes a virtual wlan0 bridge so userspace
  * tools and ManiDE Settings can scan, connect, and test Wi-Fi flows in QEMU. */
@@ -14,7 +21,9 @@
 #include "kerrno.h"
 #include "kprintf.h"
 #include "kstring.h"
+#include "mutex.h"
 #include "pci.h"
+#include "sched.h"
 #include "timer.h"
 
 static const struct wifi_driver *hw_drv;
@@ -33,6 +42,12 @@ static bool cur_secure;
 static uint8_t cur_signal;
 static uint8_t cur_channel;
 static char pci_note[48];
+/* The background join (drivers with check()): */
+static volatile bool connecting;
+static int last_error; /* positive errno of the last failed join; 0: none */
+static char join_ssid[WIFI_SSID_MAX + 1];
+static char join_pass[WIFI_PASS_MAX + 1];
+static struct mutex cmd_lock = MUTEX_INIT; /* one command at a time */
 /* A real wireless controller is in the machine and no driver drives it: the
  * pretend networks below would be a lie, so there are none. */
 static bool no_driver;
@@ -82,6 +97,87 @@ static void do_scan(void)
 	}
 }
 
+static void note_current(const char *ssid)
+{
+	int idx = find_net(ssid);
+	if (idx >= 0) {
+		cur_secure = nets[idx].secure;
+		cur_signal = nets[idx].signal;
+		cur_channel = nets[idx].channel;
+	}
+}
+
+/* The virtual networks: one can be joined if it is listed and, when
+ * secured, the passphrase is long enough. */
+static int virt_check(const char *ssid, const char *pass)
+{
+	int idx = find_net(ssid);
+	if (idx < 0) {
+		return -ENOENT;
+	}
+	if (nets[idx].secure && (!pass || strlen(pass) < 6)) {
+		return -EACCES;
+	}
+	return 0;
+}
+
+/* ...and joining one takes a moment, as a real join does, so the
+ * background path below is what the tests in QEMU go through. */
+static int virt_connect(const char *ssid, const char *pass)
+{
+	timer_sleep_ms(1500);
+	return virt_check(ssid, pass);
+}
+
+static int (*join_fn)(const char *ssid, const char *pass);
+
+/* The join thread: a driver's connect() may take many seconds (the
+ * association, the WPA2 handshake, DHCP); nobody waits for it. */
+static void join_thread(void *unused)
+{
+	(void)unused;
+	int rc = join_fn(join_ssid, join_pass[0] ? join_pass : 0);
+	memset(join_pass, 0, sizeof(join_pass));
+	if (rc == 0) {
+		note_current(join_ssid);
+		memcpy(cur_ssid, join_ssid, sizeof(cur_ssid));
+		connected = true;
+		kprintf("wifi: connected to %s\n", cur_ssid);
+	} else {
+		last_error = -rc;
+		cur_ssid[0] = '\0';
+		kprintf("wifi: could not connect to %s (error %d)\n", join_ssid, -rc);
+	}
+	connecting = false;
+}
+
+static int start_join(int (*check)(const char *, const char *), int (*connect)(const char *, const char *),
+                      const char *ssid, const char *pass)
+{
+	int rc = check(ssid, pass);
+	if (rc < 0) {
+		return rc;
+	}
+	size_t n = strlen(ssid), m = pass ? strlen(pass) : 0;
+	if (n > WIFI_SSID_MAX || m > WIFI_PASS_MAX) {
+		return -EINVAL;
+	}
+	memcpy(join_ssid, ssid, n + 1);
+	memcpy(join_pass, pass ? pass : "", m + 1);
+	join_fn = connect;
+	connected = false;
+	memcpy(cur_ssid, join_ssid, n + 1);
+	last_error = 0;
+	connecting = true;
+	if (!thread_create("wifi-join", join_thread, 0)) {
+		connecting = false;
+		memset(join_pass, 0, sizeof(join_pass));
+		cur_ssid[0] = '\0';
+		return -ENOMEM;
+	}
+	return 0;
+}
+
 static int do_connect(const char *ssid, const char *pass)
 {
 	if (!ssid || !ssid[0]) {
@@ -90,31 +186,20 @@ static int do_connect(const char *ssid, const char *pass)
 	if (no_driver) {
 		return -ENODEV;
 	}
-	if (hw_drv && hw_drv->connect) {
-		int rc = hw_drv->connect(ssid, pass);
-		if (rc < 0) {
-			return rc;
-		}
-		int idx = find_net(ssid);
-		if (idx >= 0) {
-			cur_secure = nets[idx].secure;
-			cur_signal = nets[idx].signal;
-			cur_channel = nets[idx].channel;
-		}
-	} else {
-		int idx = find_net(ssid);
-		if (idx < 0) {
-			return -ENOENT;
-		}
-		if (nets[idx].secure) {
-			if (!pass || strlen(pass) < 6) {
-				return -EACCES;
-			}
-		}
-		cur_secure = nets[idx].secure;
-		cur_signal = nets[idx].signal;
-		cur_channel = nets[idx].channel;
+	if (!hw_drv) {
+		return start_join(virt_check, virt_connect, ssid, pass);
 	}
+	if (!hw_drv->connect) {
+		return -ENOSYS;
+	}
+	if (hw_drv->check) {
+		return start_join(hw_drv->check, hw_drv->connect, ssid, pass);
+	}
+	int rc = hw_drv->connect(ssid, pass); /* a driver that joins at once */
+	if (rc < 0) {
+		return rc;
+	}
+	note_current(ssid);
 	size_t n = strlen(ssid);
 	if (n > WIFI_SSID_MAX) {
 		n = WIFI_SSID_MAX;
@@ -159,7 +244,12 @@ static long wifi_read(struct device *dev, uint32_t offset, void *buf, size_t len
 	const char *drv = hw_drv ? hw_drv->name : (pci_note[0] ? pci_note : "virtual-wlan0");
 	n += ksnprintf(text + n, sizeof(text) - (size_t)n,
 	               "state %s\niface wlan0\ndriver %s\n",
-	               connected ? "connected" : "disconnected", drv);
+	               connecting ? "connecting" : connected ? "connected" : "disconnected", drv);
+	if (connecting) {
+		n += ksnprintf(text + n, sizeof(text) - (size_t)n, "ssid %s\n", cur_ssid);
+	} else if (!connected && last_error) {
+		n += ksnprintf(text + n, sizeof(text) - (size_t)n, "error %d\n", last_error);
+	}
 	if (connected) {
 		n += ksnprintf(text + n, sizeof(text) - (size_t)n,
 		               "ssid %s\nsecurity %s\nsignal %u\nchannel %u\n",
@@ -189,6 +279,8 @@ static long wifi_read(struct device *dev, uint32_t offset, void *buf, size_t len
 	return (long)len;
 }
 
+static long wifi_command(char *cmd);
+
 static long wifi_write(struct device *dev, uint32_t offset, const void *buf, size_t len)
 {
 	(void)dev;
@@ -200,13 +292,30 @@ static long wifi_write(struct device *dev, uint32_t offset, const void *buf, siz
 	while (copy > 0 && (cmd[copy - 1] == '\n' || cmd[copy - 1] == '\r' || cmd[copy - 1] == ' ')) {
 		cmd[--copy] = '\0';
 	}
+	if (connecting) {
+		return -EBUSY; /* a join is running; it says when it is done */
+	}
+	mutex_lock(&cmd_lock);
+	long rc = wifi_command(cmd);
+	mutex_unlock(&cmd_lock);
+	memset(cmd, 0, sizeof(cmd)); /* it may have held a passphrase */
+	return rc < 0 ? rc : (long)len;
+}
+
+static long wifi_command(char *cmd)
+{
+	if (connecting) {
+		return -EBUSY;
+	}
 	if (!strcmp(cmd, "scan")) {
+		last_error = 0;
 		do_scan();
-		return (long)len;
+		return 0;
 	}
 	if (!strcmp(cmd, "disconnect")) {
+		last_error = 0;
 		do_disconnect();
-		return (long)len;
+		return 0;
 	}
 	if (!strncmp(cmd, "connect ", 8)) {
 		char *p = cmd + 8;
@@ -224,8 +333,7 @@ static long wifi_write(struct device *dev, uint32_t offset, const void *buf, siz
 		}
 		ssid[n] = '\0';
 		while (*p == ' ') p++;
-		int rc = do_connect(ssid, *p ? p : 0);
-		return rc < 0 ? rc : (long)len;
+		return do_connect(ssid, *p ? p : 0);
 	}
 	return -EINVAL;
 }

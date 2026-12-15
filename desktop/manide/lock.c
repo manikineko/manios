@@ -38,6 +38,9 @@ struct wifi_entry {
 struct wifi_info {
 	bool available;
 	bool connected;
+	bool connecting; /* a join runs in the background */
+	int error;       /* why the last join failed (errno), 0: it did not */
+	char note[256];  /* what the driver says: its stage, or why not */
 	char ssid[33];
 	char driver[32];
 	int signal;
@@ -58,6 +61,12 @@ static void read_wifi_info(struct wifi_info *w)
 	for (char *line = strtok(buf, "\r\n"); line; line = strtok(NULL, "\r\n")) {
 		if (!strcmp(line, "state connected")) {
 			w->connected = true;
+		} else if (!strcmp(line, "state connecting")) {
+			w->connecting = true;
+		} else if (!strncmp(line, "error ", 6)) {
+			w->error = atoi(line + 6);
+		} else if (!strncmp(line, "note ", 5)) {
+			strlcpy(w->note, line + 5, sizeof(w->note));
 		} else if (!strncmp(line, "ssid ", 5)) {
 			strlcpy(w->ssid, line + 5, sizeof(w->ssid));
 		} else if (!strncmp(line, "driver ", 7)) {
@@ -99,10 +108,29 @@ static const char *wifi_fail_text(int rc)
 	switch (-rc) {
 	case EACCES:
 		return "Passphrase too short (min 6)";
+	case EBUSY:
+		return "Still connecting, wait a moment";
 	case ENOSYS:
 		return "This Wi-Fi driver can scan but cannot join networks yet";
 	case ENODEV:
 		return "No Wi-Fi driver for this adapter";
+	case ENOENT:
+		return "That network is gone: scan again";
+	default:
+		return "Could not connect";
+	}
+}
+
+/* Why a background join failed, from the errno /dev/wifi reports. */
+static const char *wifi_join_fail_text(int err)
+{
+	switch (err) {
+	case EACCES:
+		return "Could not connect: wrong passphrase?";
+	case ETIMEDOUT:
+		return "Could not connect: no answer";
+	case EIO:
+		return "Could not connect: the adapter failed";
 	case ENOENT:
 		return "That network is gone: scan again";
 	default:
@@ -739,16 +767,55 @@ static void wifi_connect_selected(void)
 		snprintf(cmd, sizeof(cmd), "connect %s", esc);
 	}
 	int rc = wifi_cmd(cmd);
+	memset(cmd, 0, sizeof(cmd));
 	if (rc == 0) {
 		D.wifi_pass[0] = '\0';
-		snprintf(D.set_status, sizeof(D.set_status), "Connected to %s", e->ssid);
-		play_sound("notify.wav");
-		damage_bar();
+		read_wifi_info(&w);
+		if (w.connecting) { /* a real adapter: the join goes on in the kernel */
+			D.wifi_joining = true;
+			strlcpy(D.wifi_join_ssid, e->ssid, sizeof(D.wifi_join_ssid));
+			D.wifi_poll_at = uptime_ms() + 400;
+			snprintf(D.set_status, sizeof(D.set_status), "Connecting to %s...", e->ssid);
+		} else {
+			snprintf(D.set_status, sizeof(D.set_status), "Connected to %s", e->ssid);
+			play_sound("notify.wav");
+			damage_bar();
+		}
 	} else {
 		strlcpy(D.set_status, wifi_fail_text(rc), sizeof(D.set_status));
 		play_sound("error.wav");
 	}
 	damage_settings();
+}
+
+/* Called every pass of the main loop: while a join runs in the kernel,
+ * looks at /dev/wifi a few times a second and says how it ended. */
+void settings_tick(void)
+{
+	if (!D.wifi_joining || uptime_ms() < D.wifi_poll_at) {
+		return;
+	}
+	D.wifi_poll_at = uptime_ms() + 400;
+	struct wifi_info w;
+	read_wifi_info(&w);
+	if (w.connecting) {
+		if (D.settings_open && D.set_tab == SET_NETWORK) {
+			damage_settings(); /* the driver's note shows the stage */
+		}
+		return;
+	}
+	D.wifi_joining = false;
+	if (w.connected) {
+		snprintf(D.set_status, sizeof(D.set_status), "Connected to %s", w.ssid);
+		play_sound("notify.wav");
+	} else {
+		strlcpy(D.set_status, wifi_join_fail_text(w.error), sizeof(D.set_status));
+		play_sound("error.wav");
+	}
+	damage_bar();
+	if (D.settings_open) {
+		damage_settings();
+	}
 }
 
 void settings_key(int key)
@@ -903,15 +970,17 @@ void settings_click(int x, int y)
 		}
 	} else if (D.set_tab == SET_NETWORK) {
 		if (gfx_contains(set_wifi_scan_rect(), x, y)) {
-			wifi_cmd("scan");
-			strlcpy(D.set_status, "Wi-Fi scan complete", sizeof(D.set_status));
-			play_sound("notify.wav");
+			int rc = wifi_cmd("scan");
+			strlcpy(D.set_status, rc == -EBUSY ? wifi_fail_text(rc) : "Wi-Fi scan complete",
+			        sizeof(D.set_status));
+			play_sound(rc == -EBUSY ? "error.wav" : "notify.wav");
 			damage_settings();
 			return;
 		}
 		if (gfx_contains(set_wifi_disc_rect(), x, y)) {
-			wifi_cmd("disconnect");
-			strlcpy(D.set_status, "Wi-Fi disconnected", sizeof(D.set_status));
+			int rc = wifi_cmd("disconnect");
+			strlcpy(D.set_status, rc == -EBUSY ? wifi_fail_text(rc) : "Wi-Fi disconnected",
+			        sizeof(D.set_status));
 			damage_bar();
 			damage_settings();
 			return;
@@ -1078,6 +1147,39 @@ static void draw_signal_bars(struct gfx_canvas *c, int x, int y, int sig)
 	}
 }
 
+/* `s` in lines of at most `w` pixels, broken at spaces, from y down to
+ * `bottom`; what does not fit is left out. */
+static void draw_wrapped(struct gfx_canvas *c, int x, int y, int w, int bottom, const char *s,
+                         gfx_color color)
+{
+	char line[128];
+	while (*s && y + ui_font_12.line_h <= bottom) {
+		size_t n = 0, cut = 0;
+		while (s[n] && n + 1 < sizeof(line)) {
+			line[n] = s[n];
+			line[n + 1] = '\0';
+			if (ui_text_width(&ui_font_12, line) > w) {
+				break;
+			}
+			n++;
+			if (s[n] == ' ' || !s[n]) {
+				cut = n;
+			}
+		}
+		if (!cut) {
+			cut = n ? n : 1; /* one long word: break it */
+		}
+		memcpy(line, s, cut);
+		line[cut] = '\0';
+		ui_text(c, &ui_font_12, x, y, line, color);
+		s += cut;
+		while (*s == ' ') {
+			s++;
+		}
+		y += ui_font_12.line_h;
+	}
+}
+
 static void draw_tab_network(struct gfx_canvas *c, struct gfx_rect r)
 {
 	/* Wired Ethernet summary from /dev/net */
@@ -1113,6 +1215,8 @@ static void draw_tab_network(struct gfx_canvas *c, struct gfx_rect r)
 		strlcpy(wstat, "Wi-Fi: /dev/wifi unavailable", sizeof(wstat));
 	} else if (w.connected) {
 		snprintf(wstat, sizeof(wstat), "Wi-Fi: Connected to %s (%d%%)", w.ssid, w.signal);
+	} else if (w.connecting) {
+		snprintf(wstat, sizeof(wstat), "Wi-Fi: Connecting to %s...", w.ssid);
 	} else {
 		snprintf(wstat, sizeof(wstat), "Wi-Fi: Disconnected (%s)", w.driver);
 	}
@@ -1160,6 +1264,11 @@ static void draw_tab_network(struct gfx_canvas *c, struct gfx_rect r)
 			gfx_fill(c, (struct gfx_rect){ end + 1, ty + 1, 2, 12 }, theme_focus());
 		}
 		draw_pill_btn(c, set_wifi_conn_rect(), "Connect", true, false);
+	}
+
+	/* What the driver says (a real adapter): the join's stage, or why not */
+	if (w.note[0]) {
+		draw_wrapped(c, r.x, r.y + 242, r.w, r.y + r.h, w.note, C_DIM);
 	}
 }
 

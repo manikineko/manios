@@ -27,6 +27,11 @@ struct wifi_driver {
 	int (*connect)(const char *ssid, const char *pass);
 	void (*disconnect)(void);
 	const char *(*status)(void); /* optional: why nothing works, or "" */
+	/* Optional, quick, no radio work: whether connect(ssid, pass) can be
+	 * tried at all (0) or why not (-ENOENT, -EACCES, ...). A driver with
+	 * it is joined in the background: connect() runs in a thread of its
+	 * own and /dev/wifi says "state connecting" meanwhile. */
+	int (*check)(const char *ssid, const char *pass);
 };
 
 /* Registers a real 802.11 hardware driver; overrides the virtual fallback. */
