@@ -46,6 +46,7 @@ struct lease {
 
 static struct netif *ifc;
 static volatile bool leased;
+static volatile bool running, kick; /* the DHCP thread lives; asked to restart on a new interface */
 static uint32_t xid;
 static uint16_t ip_id;
 
@@ -215,6 +216,19 @@ static void apply(const struct lease *l)
 	leased = true;
 }
 
+/* Sleeps `seconds`, or until dhcp_start() moves DHCP to another interface. */
+static bool nap(uint32_t seconds)
+{
+	for (uint32_t ms = 0; ms < seconds * 1000; ms += 250) {
+		if (kick) {
+			kick = false;
+			return true;
+		}
+		timer_sleep_ms(250);
+	}
+	return false;
+}
+
 static void dhcp_main(void *unused)
 {
 	(void)unused;
@@ -222,6 +236,7 @@ static void dhcp_main(void *unused)
 	struct udp_endpoint *ep = udp_open(DHCP_CLIENT_PORT, &err);
 	if (!ep) {
 		kprintf("dhcp: cannot use udp port %d\n", DHCP_CLIENT_PORT);
+		running = false;
 		thread_exit();
 	}
 	uint32_t pause = 4;
@@ -234,25 +249,32 @@ static void dhcp_main(void *unused)
 				break; /* forever */
 			}
 			/* Asked again at half the lease (at least a minute). */
-			uint32_t renew = l.seconds / 2 < 60 ? 60 : l.seconds / 2;
-			while (renew) {
-				uint32_t step = renew > 3600 ? 3600 : renew;
-				timer_sleep_ms(step * 1000);
-				renew -= step;
-			}
-		} else {
-			timer_sleep_ms(pause * 1000);
+			nap(l.seconds / 2 < 60 ? 60 : l.seconds / 2);
+		} else if (!nap(pause)) {
 			pause = pause < 64 ? pause * 2 : 64;
+		} else {
+			pause = 4; /* a new interface: ask at once */
 		}
 	}
 	udp_close(ep);
+	running = false;
 	thread_exit();
 }
 
+/* Starts DHCP on `which`; if it is already running on another interface,
+ * moves it there. */
 void dhcp_start(struct netif *which)
 {
 	ifc = which;
+	leased = false;
+	if (running) {
+		kick = true;
+		return;
+	}
+	running = true;
+	kick = false;
 	if (!thread_create("dhcp", dhcp_main, 0)) {
+		running = false;
 		kprintf("dhcp: cannot start its thread\n");
 	}
 }

@@ -95,6 +95,12 @@ static int do_connect(const char *ssid, const char *pass)
 		if (rc < 0) {
 			return rc;
 		}
+		int idx = find_net(ssid);
+		if (idx >= 0) {
+			cur_secure = nets[idx].secure;
+			cur_signal = nets[idx].signal;
+			cur_channel = nets[idx].channel;
+		}
 	} else {
 		int idx = find_net(ssid);
 		if (idx < 0) {

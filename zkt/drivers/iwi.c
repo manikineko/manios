@@ -41,11 +41,14 @@
 #include "kprintf.h"
 #include "kstring.h"
 #include "mmio.h"
+#include "mutex.h"
+#include "net.h"
 #include "pci.h"
 #include "random.h"
 #include "timer.h"
 #include "vfs.h"
 #include "wifi.h"
+#include "wpa.h"
 
 #define CMD_RING_COUNT 16
 #define TX_RING_COUNT  32 /* nothing is sent yet; 32 x 128 B is one page */
@@ -124,7 +127,28 @@
 #define CMD_SET_RANDOM     34
 #define CMD_SET_TX_POWER   35
 
+#define NOTIF_ASSOCIATION   10
+#define NOTIF_AUTHENTICATION 11
 #define NOTIF_SCAN_COMPLETE 13
+#define NOTIF_BAD_LINK      15
+#define NOTIF_BEACON        17
+
+#define CMD_SET_ESSID       8
+#define CMD_ASSOCIATE       21
+#define CMD_SET_OPTIE       31
+#define CMD_SET_SENSITIVITY 42
+#define AUTHENTICATED       9
+#define ASSOCIATED          12
+#define ASSOC_ASSOCIATE     0
+#define ASSOC_DISASSOCIATE  2
+#define ASSOC_POLICY_RSN    (1 << 1)
+#define DATA_CMD_TX         0x0b
+#define DATA_FLAG_NO_WEP    (1 << 5)
+#define DATA_FLAG_NEED_ACK  (1 << 7)
+#define CSR_TX_RIDX(ac)     (0x0284 + (ac) * 4)
+#define TX_BUF_BYTES        2048
+#define RXQ_FRAMES          16
+#define LLC_LEN             8
 
 #define MODE_11A 0
 #define MODE_11B 1
@@ -192,6 +216,49 @@ struct scan_cmd {
 	uint16_t passive, directed, broadcast, bdirected;
 } __attribute__((packed));
 
+struct associate_cmd {
+	uint8_t chan, auth, type, reserved1;
+	uint16_t policy;
+	uint8_t plen, mode;
+	uint8_t bssid[6];
+	uint8_t tstamp[8];
+	uint16_t capinfo, lintval, intval;
+	uint8_t dst[6];
+	uint32_t reserved3;
+	uint16_t reserved4;
+} __attribute__((packed));
+
+struct tx_desc {
+	struct hdr hdr;
+	uint32_t reserved1;
+	uint8_t station, reserved2[3];
+	uint8_t cmd, seq;
+	uint16_t len;
+	uint8_t priority, flags, xflags, txkey;
+	uint8_t wepkey[16];
+	uint8_t rate, antenna;
+	uint8_t reserved3[10];
+	uint8_t wh[32];
+	uint32_t iv[2];
+	uint32_t nseg;
+	uint32_t seg_addr[6];
+	uint16_t seg_len[6];
+} __attribute__((packed));
+
+/* What a scan learned about one network, enough to join it. */
+struct cand {
+	char ssid[WIFI_SSID_MAX + 1];
+	uint8_t bssid[6], chan, nrates, rates[12], tstamp[8];
+	uint16_t cap, intval;
+	int8_t dbm;
+	uint8_t sec;
+	bool ccmp; /* RSN with CCMP for both the group and the pairwise keys, and PSK */
+};
+
+enum { J_NONE, J_ASSOCIATING, J_EAPOL, J_RUN };
+
+static struct mutex lock = MUTEX_INIT;
+
 static struct {
 	bool found, up, failed;
 	const struct pci_device *pci;
@@ -206,7 +273,7 @@ static struct {
 	unsigned cmd_cur, cmd_next, cmd_queued, rx_cur;
 	volatile uint32_t pending; /* interrupt bits seen, not yet handled */
 	bool radio;
-	bool scan_done;
+	bool scan_done, scanning;
 	struct wifi_bss *out;
 	int nout, max;
 	char note[64];
@@ -214,6 +281,25 @@ static struct {
 	unsigned n_frames, n_mgmt, n_notif, n_badlen, notif_seen;
 	uint8_t first_hdr_types[6];
 	unsigned nhdr;
+	struct cand cand[WIFI_MAX_NETS];
+	/* joining */
+	int jstate;
+	bool authed, assoc_done, keyed, rsn;
+	uint16_t assoc_status;
+	struct cand cur;
+	struct wpa wpa;
+	uint16_t txseq;
+	unsigned tx_cur;
+	uint8_t *tx_page[TX_RING_COUNT / 2];
+	uintptr_t tx_page_phys[TX_RING_COUNT / 2];
+	struct netif ifc;
+	bool ifc_registered;
+	struct {
+		uint16_t len;
+		uint8_t data[ETH_FRAME_MAX + 8];
+	} rxq[RXQ_FRAMES];
+	unsigned rxq_head, rxq_tail;
+	uint32_t join_diag[4];
 } sc;
 
 /* --- registers ------------------------------------------------------ */
@@ -284,6 +370,9 @@ static void iwi_irq(void)
 	}
 	csr_w(CSR_INTR, r);
 	sc.pending |= r;
+	if ((r & INTR_RX_DONE) && sc.jstate == J_RUN) {
+		netif_notify();
+	}
 }
 
 /* --- the EEPROM ------------------------------------------------------ */
@@ -759,7 +848,12 @@ static int bring_up(void)
 		sc.rx_page[i] = kpage_alloc(&sc.rx_page_phys[i]);
 		rx_got += sc.rx_page[i] != 0;
 	}
-	if (!sc.cmd || !sc.tx[0] || rx_got != RX_RING_COUNT / 2) {
+	int tx_got = 0;
+	for (int i = 0; i < TX_RING_COUNT / 2; i++) {
+		sc.tx_page[i] = kpage_alloc(&sc.tx_page_phys[i]);
+		tx_got += sc.tx_page[i] != 0;
+	}
+	if (!sc.cmd || !sc.tx[0] || rx_got != RX_RING_COUNT / 2 || tx_got != TX_RING_COUNT / 2) {
 		ksnprintf(sc.diag, sizeof(sc.diag), "alloc: cmd=%d tx=%d rx pages=%d of %d", sc.cmd != 0,
 		          sc.tx[0] != 0, rx_got, RX_RING_COUNT / 2);
 		kfree(file);
@@ -823,6 +917,29 @@ static int ensure_up(void)
 
 /* --- scanning ------------------------------------------------------------ */
 
+static bool rsn_ccmp_psk(const uint8_t *v, unsigned l)
+{
+	static const uint8_t OUI[3] = { 0x00, 0x0f, 0xac };
+	if (l < 2 + 4 + 2 + 4 + 2 + 4 || v[0] != 1 || memcmp(v + 2, OUI, 3) != 0 || v[5] != 4) {
+		return false; /* the group cipher must be CCMP */
+	}
+	unsigned p = 6, n = (unsigned)(v[p] | v[p + 1] << 8);
+	bool pair = false, akm = false;
+	p += 2;
+	for (unsigned i = 0; i < n && p + 4 <= l; i++, p += 4) {
+		pair |= !memcmp(v + p, OUI, 3) && v[p + 3] == 4;
+	}
+	if (p + 2 > l) {
+		return false;
+	}
+	n = (unsigned)(v[p] | v[p + 1] << 8);
+	p += 2;
+	for (unsigned i = 0; i < n && p + 4 <= l; i++, p += 4) {
+		akm |= !memcmp(v + p, OUI, 3) && v[p + 3] == 2;
+	}
+	return pair && akm;
+}
+
 static void note_bss(const uint8_t *f, unsigned len, int dbm)
 {
 	if (len < 36) {
@@ -836,8 +953,11 @@ static void note_bss(const uint8_t *f, unsigned len, int dbm)
 	}
 	sc.n_mgmt++;
 	unsigned cap = (unsigned)f[34] | (unsigned)f[35] << 8;
-	char ssid[WIFI_SSID_MAX + 1] = "";
-	int chan = 0, sec = (cap & 0x10) ? 1 : 0; /* privacy bit: WEP, unless an RSN/WPA IE says more */
+	struct cand c;
+	memset(&c, 0, sizeof(c));
+	int sec = (cap & 0x10) ? 1 : 0; /* privacy bit: WEP, unless an RSN/WPA IE says more */
+	unsigned ext = 0;
+	uint8_t extr[4];
 	for (unsigned p = 36; p + 2 <= len;) {
 		unsigned id = f[p], l = f[p + 1];
 		if (p + 2 + l > len) {
@@ -845,45 +965,246 @@ static void note_bss(const uint8_t *f, unsigned len, int dbm)
 		}
 		const uint8_t *v = f + p + 2;
 		if (id == 0 && l <= WIFI_SSID_MAX) {
-			memcpy(ssid, v, l);
-			ssid[l] = '\0';
+			memcpy(c.ssid, v, l);
+			c.ssid[l] = '\0';
+		} else if (id == 1) {
+			c.nrates = (uint8_t)(l < 12 ? l : 12);
+			memcpy(c.rates, v, c.nrates);
+		} else if (id == 50) {
+			ext = l < 4 ? l : 4;
+			memcpy(extr, v, ext);
 		} else if (id == 3 && l == 1) {
-			chan = v[0];
+			c.chan = v[0];
 		} else if (id == 48) {
 			sec = 3;
+			c.ccmp = rsn_ccmp_psk(v, l);
 		} else if (id == 221 && l >= 4 && v[0] == 0x00 && v[1] == 0x50 && v[2] == 0xf2 && v[3] == 1
 		           && sec < 2) {
 			sec = 2;
 		}
 		p += 2 + l;
 	}
-	if (!ssid[0]) {
+	for (unsigned i = 0; i < ext && c.nrates < 12; i++) {
+		c.rates[c.nrates++] = extr[i];
+	}
+	if (!c.ssid[0]) {
 		return; /* hidden */
 	}
-	for (char *c = ssid; *c; c++) {
-		if ((unsigned char)*c < ' ' || (unsigned char)*c > '~') {
-			*c = '?';
+	for (char *q = c.ssid; *q; q++) {
+		if ((unsigned char)*q < ' ' || (unsigned char)*q > '~') {
+			*q = '?';
 		}
 	}
+	memcpy(c.bssid, f + 16, 6);
+	memcpy(c.tstamp, f + 24, 8);
+	c.intval = (uint16_t)(f[32] | f[33] << 8);
+	c.cap = (uint16_t)cap;
+	c.dbm = (int8_t)dbm;
+	c.sec = (uint8_t)sec;
 	int pct = 2 * (dbm + 100);
 	pct = pct < 1 ? 1 : pct > 100 ? 100 : pct;
 	for (int i = 0; i < sc.nout; i++) {
-		if (!strcmp(sc.out[i].ssid, ssid)) {
+		if (!strcmp(sc.out[i].ssid, c.ssid)) {
 			if (pct > sc.out[i].signal) {
 				sc.out[i].signal = (uint8_t)pct;
-				sc.out[i].channel = (uint8_t)chan;
+				sc.out[i].channel = c.chan;
+				sc.cand[i] = c;
 			}
 			return;
 		}
 	}
-	if (sc.nout < sc.max) {
-		struct wifi_bss *b = &sc.out[sc.nout++];
-		memcpy(b->ssid, ssid, sizeof(b->ssid));
+	if (sc.nout < sc.max && sc.nout < WIFI_MAX_NETS) {
+		struct wifi_bss *b = &sc.out[sc.nout];
+		memcpy(b->ssid, c.ssid, sizeof(b->ssid));
 		b->secure = sec != 0;
 		b->security = (uint8_t)sec;
 		b->signal = (uint8_t)pct;
-		b->channel = (uint8_t)chan;
+		b->channel = c.chan;
+		sc.cand[sc.nout++] = c;
 	}
+}
+
+/* --- sending ---------------------------------------------------------------- */
+
+/* One 802.11 data frame: `body` is what follows the header (LLC and up, or
+ * already encrypted). Caller holds `lock`. */
+static int tx_raw(const uint8_t *wh, const uint8_t *body, size_t blen)
+{
+	unsigned ridx = csr_r(CSR_TX_RIDX(0)) % TX_RING_COUNT;
+	unsigned queued = (sc.tx_cur + TX_RING_COUNT - ridx) % TX_RING_COUNT;
+	if (queued >= TX_RING_COUNT - 2 || blen + 24 > TX_BUF_BYTES) {
+		return -ENOMEM;
+	}
+	unsigned i = sc.tx_cur;
+	uint8_t *buf = sc.tx_page[i / 2] + (size_t)(i % 2) * TX_BUF_BYTES;
+	uintptr_t phys = sc.tx_page_phys[i / 2] + (size_t)(i % 2) * TX_BUF_BYTES;
+	memcpy(buf, body, blen);
+	struct tx_desc *d = (struct tx_desc *)(sc.tx[0] + (size_t)i * TX_DESC_BYTES);
+	memset(d, 0, sizeof(*d));
+	d->hdr.type = 0; /* data */
+	d->hdr.flags = HDR_FLAG_IRQ;
+	d->cmd = DATA_CMD_TX;
+	d->len = (uint16_t)blen;
+	d->flags = DATA_FLAG_NO_WEP | ((wh[4] & 1) ? 0 : DATA_FLAG_NEED_ACK);
+	memcpy(d->wh, wh, 24);
+	d->nseg = 1;
+	d->seg_addr[0] = (uint32_t)phys;
+	d->seg_len[0] = (uint16_t)blen;
+	sc.tx_cur = (i + 1) % TX_RING_COUNT;
+	csr_w(CSR_TX_WIDX(0), sc.tx_cur);
+	return 0;
+}
+
+/* An Ethernet-shaped payload (ethertype + data) to `da`, as 802.11 to the access point. */
+static int tx_data(const uint8_t *da, uint16_t ethertype, const uint8_t *payload, size_t plen,
+                   bool protect)
+{
+	static uint8_t body[TX_BUF_BYTES], enc[TX_BUF_BYTES];
+	uint8_t wh[24];
+	if (plen + LLC_LEN + 16 > sizeof(body)) {
+		return -E2BIG;
+	}
+	memset(wh, 0, sizeof(wh));
+	wh[0] = 0x08; /* data */
+	wh[1] = (uint8_t)(0x01 | (protect ? 0x40 : 0)); /* to the AP, protected */
+	memcpy(wh + 4, sc.cur.bssid, 6);
+	memcpy(wh + 10, sc.mac, 6);
+	memcpy(wh + 16, da, 6);
+	sc.txseq = (uint16_t)((sc.txseq + 1) & 0xfff);
+	wh[22] = (uint8_t)(sc.txseq << 4);
+	wh[23] = (uint8_t)(sc.txseq >> 4);
+	static const uint8_t llc[6] = { 0xaa, 0xaa, 0x03, 0, 0, 0 };
+	memcpy(body, llc, 6);
+	put_be16(body + 6, ethertype);
+	memcpy(body + LLC_LEN, payload, plen);
+	if (protect) {
+		size_t n = ccmp_encrypt(&sc.wpa, wh, 24, body, plen + LLC_LEN, enc);
+		return tx_raw(wh, enc, n);
+	}
+	return tx_raw(wh, body, plen + LLC_LEN);
+}
+
+static int iwi_transmit(struct netif *ifc, const uint8_t *frame, size_t len)
+{
+	(void)ifc;
+	if (len < ETH_HEADER || sc.jstate != J_RUN) {
+		return -ENETUNREACH;
+	}
+	mutex_lock(&lock);
+	int rc = tx_data(frame, get_be16(frame + 12), frame + ETH_HEADER, len - ETH_HEADER, sc.keyed);
+	mutex_unlock(&lock);
+	return rc;
+}
+
+/* --- receiving -------------------------------------------------------------- */
+
+static void rx_enqueue(const uint8_t *da, const uint8_t *sa, uint16_t ethertype, const uint8_t *p,
+                       size_t plen)
+{
+	unsigned next = (sc.rxq_head + 1) % RXQ_FRAMES;
+	if (next == sc.rxq_tail || plen + ETH_HEADER > sizeof(sc.rxq[0].data)) {
+		sc.ifc.rx_dropped++;
+		return;
+	}
+	uint8_t *d = sc.rxq[sc.rxq_head].data;
+	memcpy(d, da, 6);
+	memcpy(d + 6, sa, 6);
+	put_be16(d + 12, ethertype);
+	memcpy(d + ETH_HEADER, p, plen);
+	sc.rxq[sc.rxq_head].len = (uint16_t)(plen + ETH_HEADER);
+	sc.rxq_head = next;
+}
+
+static void rx_data(const uint8_t *f, unsigned len)
+{
+	static uint8_t plain[2048];
+	unsigned qos = (f[0] >> 4) & 8;
+	unsigned hdrlen = 24 + (qos ? 2 : 0);
+	if (len < hdrlen + LLC_LEN || !(f[1] & 2) || (f[1] & 1) || memcmp(f + 10, sc.cur.bssid, 6) != 0) {
+		return;
+	}
+	if (((f[0] >> 4) & 7) != 0) { /* only plain data and QoS data carry payload */
+		return;
+	}
+	const uint8_t *body = f + hdrlen;
+	unsigned blen = len - hdrlen;
+	if (f[1] & 0x40) {
+		if (!sc.keyed) {
+			return;
+		}
+		int n = ccmp_decrypt(&sc.wpa, f, hdrlen, body, blen, plain);
+		if (n < (int)LLC_LEN) {
+			return;
+		}
+		body = plain;
+		blen = (unsigned)n;
+	}
+	static const uint8_t llc[6] = { 0xaa, 0xaa, 0x03, 0, 0, 0 };
+	if (blen < LLC_LEN || memcmp(body, llc, 6) != 0) {
+		return;
+	}
+	uint16_t et = get_be16(body + 6);
+	const uint8_t *pl = body + LLC_LEN;
+	unsigned plen = blen - LLC_LEN;
+	if (et == 0x888e) { /* EAPOL: the WPA2 handshake */
+		if (!sc.rsn || sc.jstate < J_EAPOL) {
+			return;
+		}
+		static uint8_t reply[200];
+		size_t rl = 0;
+		unsigned ev = wpa_eapol(&sc.wpa, pl, plen, reply, &rl);
+		if (rl) {
+			/* message 4 and the group reply go out unencrypted: the key is not in use yet */
+			tx_data(sc.cur.bssid, 0x888e, reply, rl, false);
+		}
+		if (ev & WPA_EV_PTK) {
+			sc.keyed = true;
+		}
+		if (sc.keyed && sc.wpa.have_gtk && sc.jstate == J_EAPOL) {
+			sc.jstate = J_RUN;
+		}
+		return;
+	}
+	if (sc.jstate != J_RUN || (sc.rsn && !(f[1] & 0x40))) {
+		return; /* unprotected data on a protected network: not accepted */
+	}
+	rx_enqueue(f + 4, f + 16, et, pl, plen);
+	netif_notify();
+}
+
+static void rx_notif(const uint8_t *n, unsigned len)
+{
+	const struct notif *nf = (const struct notif *)n;
+	const uint8_t *pl = n + sizeof(*nf);
+	sc.n_notif++;
+	sc.notif_seen |= 1u << (nf->type & 31);
+	switch (nf->type) {
+	case NOTIF_SCAN_COMPLETE:
+		sc.scan_done = true;
+		break;
+	case NOTIF_AUTHENTICATION:
+		sc.authed = pl[0] == AUTHENTICATED;
+		if (pl[0] != AUTHENTICATED && sc.jstate >= J_ASSOCIATING) {
+			sc.jstate = J_NONE;
+		}
+		break;
+	case NOTIF_ASSOCIATION:
+		if (pl[0] == ASSOCIATED) {
+			sc.assoc_done = true;
+			if (len >= sizeof(*nf) + 29) {
+				sc.assoc_status = (uint16_t)(pl[27] | pl[28] << 8);
+			}
+		} else if (pl[0] == 0 && sc.jstate >= J_EAPOL) { /* deassociated */
+			sc.jstate = J_NONE;
+			sc.keyed = false;
+			sc.ifc.ip = sc.ifc.gateway = 0;
+			set_note("the access point dropped the connection");
+		}
+		break;
+	default:
+		break;
+	}
+	(void)len;
 }
 
 static void rx_poll(void)
@@ -901,21 +1222,50 @@ static void rx_poll(void)
 		if (h->type == HDR_TYPE_FRAME) {
 			const struct rx_frame *fr = (const struct rx_frame *)(buf + sizeof(*h));
 			unsigned len = fr->len;
-			if (len + sizeof(*h) + sizeof(*fr) <= RX_BUF_BYTES) {
-				note_bss(buf + sizeof(*h) + sizeof(*fr), len, (int8_t)fr->rssi_dbm);
+			if (len + sizeof(*h) + sizeof(*fr) <= RX_BUF_BYTES && len >= 24) {
+				const uint8_t *f = buf + sizeof(*h) + sizeof(*fr);
+				unsigned t = (f[0] >> 2) & 3;
+				if (t == 2) {
+					rx_data(f, len);
+				} else if (sc.scanning) {
+					note_bss(f, len, (int8_t)fr->rssi_dbm);
+				}
 			}
 		} else if (h->type == HDR_TYPE_NOTIF) {
-			const struct notif *nf = (const struct notif *)(buf + sizeof(*h));
-			sc.n_notif++;
-			sc.notif_seen |= 1u << (nf->type & 31);
-			if (nf->type == NOTIF_SCAN_COMPLETE) {
-				sc.scan_done = true;
-			}
+			rx_notif(buf + sizeof(*h), RX_BUF_BYTES - sizeof(*h));
 		}
 		sc.rx_cur = (sc.rx_cur + 1) % RX_RING_COUNT;
 	}
 	csr_w(CSR_RX_WIDX, hw == 0 ? RX_RING_COUNT - 1 : hw - 1);
 }
+
+/* The network thread: what arrived since last time goes up the stack. */
+static void iwi_poll(struct netif *ifc)
+{
+	(void)ifc;
+	static uint8_t frame[ETH_FRAME_MAX + 8];
+	if (!sc.up) {
+		return;
+	}
+	mutex_lock(&lock);
+	service_pending();
+	rx_poll();
+	mutex_unlock(&lock);
+	for (;;) {
+		mutex_lock(&lock);
+		if (sc.rxq_tail == sc.rxq_head) {
+			mutex_unlock(&lock);
+			return;
+		}
+		unsigned n = sc.rxq[sc.rxq_tail].len;
+		memcpy(frame, sc.rxq[sc.rxq_tail].data, n);
+		sc.rxq_tail = (sc.rxq_tail + 1) % RXQ_FRAMES;
+		mutex_unlock(&lock);
+		netif_input(&sc.ifc, frame, n);
+	}
+}
+
+/* --- scanning ----------------------------------------------------------------- */
 
 static int iwi_scan(struct wifi_bss *out, int max_nets)
 {
@@ -926,10 +1276,26 @@ static int iwi_scan(struct wifi_bss *out, int max_nets)
 		set_note("radio is off (the wireless switch?)");
 		return 0;
 	}
+	mutex_lock(&lock);
+	if (sc.jstate != J_NONE) { /* joined: keep what the last scan found, and the connection */
+		int n = 0;
+		for (int i = 0; i < WIFI_MAX_NETS && i < max_nets && sc.cand[i].ssid[0]; i++, n++) {
+			memcpy(out[i].ssid, sc.cand[i].ssid, sizeof(out[i].ssid));
+			out[i].secure = sc.cand[i].sec != 0;
+			out[i].security = sc.cand[i].sec;
+			int pct = 2 * (sc.cand[i].dbm + 100);
+			out[i].signal = (uint8_t)(pct < 1 ? 1 : pct > 100 ? 100 : pct);
+			out[i].channel = sc.cand[i].chan;
+		}
+		mutex_unlock(&lock);
+		return n;
+	}
 	sc.out = out;
 	sc.max = max_nets;
 	sc.nout = 0;
+	memset(sc.cand, 0, sizeof(sc.cand));
 	sc.scan_done = false;
+	sc.scanning = true;
 	sc.n_frames = sc.n_mgmt = sc.n_notif = sc.nhdr = 0;
 	sc.notif_seen = 0;
 	struct scan_cmd s;
@@ -941,6 +1307,7 @@ static int iwi_scan(struct wifi_bss *out, int max_nets)
 		s.channels[ch] = (uint8_t)ch;
 	}
 	if (send_cmd(CMD_SCAN, &s, sizeof(s), false) != 0) {
+		mutex_unlock(&lock);
 		return 0;
 	}
 	for (int t = 0; t < 6000 && !sc.scan_done; t++) {
@@ -956,29 +1323,215 @@ static int iwi_scan(struct wifi_bss *out, int max_nets)
 	}
 	service_pending();
 	rx_poll();
-	ksnprintf(sc.diag, sizeof(sc.diag), "scan: done=%d rx=%u frames=%u mgmt=%u notif=%u kinds=%x intr=%x ridx=%u hdr=%u,%u,%u",
-	          sc.scan_done, sc.rx_cur, sc.n_frames, sc.n_mgmt, sc.n_notif, sc.notif_seen,
-	          (unsigned)sc.pending, (unsigned)csr_r(CSR_RX_RIDX), sc.first_hdr_types[0],
-	          sc.first_hdr_types[1], sc.first_hdr_types[2]);
+	sc.scanning = false;
+	ksnprintf(sc.diag, sizeof(sc.diag), "scan: done=%d frames=%u mgmt=%u notif=%u kinds=%x",
+	          sc.scan_done, sc.n_frames, sc.n_mgmt, sc.n_notif, sc.notif_seen);
 	kprintf("iwi: %s\n", sc.diag);
 	if (!sc.scan_done && !sc.failed) {
 		set_note("the scan did not finish");
 	} else if (sc.scan_done) {
 		set_note("");
 	}
-	return sc.nout;
+	int n = sc.nout;
+	mutex_unlock(&lock);
+	return n;
+}
+
+/* --- joining ----------------------------------------------------------------- */
+
+static bool wait_for(bool *flag, unsigned ms)
+{
+	for (unsigned t = 0; t < ms && !*flag; t += 2) {
+		service_pending();
+		rx_poll();
+		timer_sleep_ms(2);
+	}
+	return *flag;
+}
+
+static bool wait_run(unsigned ms)
+{
+	for (unsigned t = 0; t < ms && sc.jstate != J_RUN; t += 2) {
+		service_pending();
+		rx_poll();
+		if (sc.jstate == J_NONE) {
+			return false;
+		}
+		timer_sleep_ms(2);
+	}
+	return sc.jstate == J_RUN;
+}
+
+static int join(const struct cand *c, const char *pass)
+{
+	int rc;
+	sc.cur = *c;
+	sc.rsn = c->sec >= 2;
+	sc.keyed = false;
+	sc.authed = sc.assoc_done = false;
+	sc.assoc_status = 0;
+	sc.rxq_head = sc.rxq_tail = 0;
+	if (sc.rsn) {
+		uint8_t pmk[32];
+		wpa_pmk(pass, (const uint8_t *)c->ssid, strlen(c->ssid), pmk);
+		wpa_start(&sc.wpa, pmk, c->bssid, sc.mac);
+		memset(pmk, 0, sizeof(pmk));
+	}
+	struct config_cmd cfg;
+	memset(&cfg, 0, sizeof(cfg));
+	cfg.multicast_enabled = 1;
+	cfg.disable_unicast_decryption = 1; /* the host does CCMP */
+	cfg.disable_multicast_decryption = 1;
+	cfg.silence_threshold = 30;
+	cfg.report_noise = 1;
+	cfg.allow_mgt = 1;
+	cfg.bg_autodetection = 1;
+	if ((rc = send_cmd(CMD_SET_CONFIG, &cfg, sizeof(cfg), true)) != 0
+	    || (rc = send_cmd(CMD_SET_ESSID, c->ssid, (uint8_t)strlen(c->ssid), true)) != 0) {
+		return rc;
+	}
+	struct rateset rs;
+	memset(&rs, 0, sizeof(rs));
+	rs.mode = MODE_11G;
+	rs.type = 0; /* negotiated */
+	rs.nrates = c->nrates;
+	memcpy(rs.rates, c->rates, c->nrates);
+	if ((rc = send_cmd(CMD_SET_RATES, &rs, sizeof(rs), true)) != 0) {
+		return rc;
+	}
+	uint32_t sens = (uint8_t)c->dbm;
+	if ((rc = send_cmd(CMD_SET_SENSITIVITY, &sens, 4, true)) != 0) {
+		return rc;
+	}
+	if (sc.rsn && (rc = send_cmd(CMD_SET_OPTIE, sc.wpa.rsn_ie, WPA_RSN_IE_LEN, true)) != 0) {
+		return rc;
+	}
+	struct associate_cmd a;
+	memset(&a, 0, sizeof(a));
+	a.chan = c->chan;
+	a.type = ASSOC_ASSOCIATE;
+	a.policy = sc.rsn ? ASSOC_POLICY_RSN : 0;
+	a.mode = MODE_11G;
+	memcpy(a.bssid, c->bssid, 6);
+	memcpy(a.tstamp, c->tstamp, 8);
+	a.capinfo = (uint16_t)(0x0001 | (c->cap & 0x0020) | 0x0400);
+	a.lintval = 10;
+	a.intval = c->intval;
+	memcpy(a.dst, c->bssid, 6);
+	sc.jstate = J_ASSOCIATING;
+	if ((rc = send_cmd(CMD_ASSOCIATE, &a, sizeof(a), true)) != 0) {
+		sc.jstate = J_NONE;
+		return rc;
+	}
+	if (!wait_for(&sc.assoc_done, 10000)) {
+		sc.jstate = J_NONE;
+		set_note(sc.authed ? "the access point did not accept the association"
+		                   : "the access point did not answer");
+		return -ETIMEDOUT;
+	}
+	if (sc.assoc_status) {
+		sc.jstate = J_NONE;
+		ksnprintf(sc.note, sizeof(sc.note), "association refused (status %u)", sc.assoc_status);
+		return -EACCES;
+	}
+	if (!sc.rsn) {
+		sc.jstate = J_RUN;
+		return 0;
+	}
+	sc.jstate = J_EAPOL;
+	if (!wait_run(8000)) {
+		sc.jstate = J_NONE;
+		set_note("the WPA2 handshake failed: wrong passphrase?");
+		return -EACCES;
+	}
+	return 0;
 }
 
 static int iwi_connect(const char *ssid, const char *pass)
 {
-	(void)ssid;
-	(void)pass;
-	set_note("joining a network is not written yet");
-	return -ENOSYS;
+	if (ensure_up() != 0) {
+		return -EIO;
+	}
+	if (!sc.radio) {
+		set_note("radio is off (the wireless switch?)");
+		return -ENETUNREACH;
+	}
+	mutex_lock(&lock);
+	int idx = -1;
+	for (int i = 0; i < WIFI_MAX_NETS; i++) {
+		if (sc.cand[i].ssid[0] && !strcmp(sc.cand[i].ssid, ssid)) {
+			idx = i;
+			break;
+		}
+	}
+	int rc;
+	if (idx < 0) {
+		rc = -ENOENT; /* scan first */
+	} else if (sc.cand[idx].sec == 1 || sc.cand[idx].sec == 2
+	           || (sc.cand[idx].sec == 3 && !sc.cand[idx].ccmp)) {
+		set_note("only open and WPA2-AES (CCMP) networks are supported");
+		rc = -ENOSYS;
+	} else if (sc.cand[idx].sec == 3
+	           && (!pass || strlen(pass) < 8 || strlen(pass) > 64)) {
+		rc = -EACCES;
+	} else {
+		if (sc.jstate != J_NONE) {
+			struct associate_cmd a;
+			memset(&a, 0, sizeof(a));
+			a.type = ASSOC_DISASSOCIATE;
+			memcpy(a.bssid, sc.cur.bssid, 6);
+			memcpy(a.dst, sc.cur.bssid, 6);
+			send_cmd(CMD_ASSOCIATE, &a, sizeof(a), true);
+			sc.jstate = J_NONE;
+		}
+		rc = join(&sc.cand[idx], pass ? pass : "");
+	}
+	if (rc == 0) {
+		set_note("connected");
+		if (!sc.ifc_registered) {
+			memcpy(sc.ifc.name, "wlan0", 6);
+			memcpy(sc.ifc.mac, sc.mac, 6);
+			sc.ifc.transmit = iwi_transmit;
+			sc.ifc.poll = iwi_poll;
+			netif_register(&sc.ifc);
+			sc.ifc_registered = true;
+		}
+		sc.ifc.ip = sc.ifc.gateway = sc.ifc.netmask = 0;
+	}
+	mutex_unlock(&lock);
+	if (rc == 0) {
+		dhcp_start(&sc.ifc);
+		for (int t = 0; t < 200 && !dhcp_leased(); t++) { /* up to 10 s */
+			timer_sleep_ms(50);
+		}
+		/* the boot-time stand-in address of an interface without a cable would win the route */
+		for (struct netif *o = netif_first(); o; o = o->next) {
+			if (o != &sc.ifc && !o->loopback && o->ip == IP_ADDR(10, 0, 2, 15) && dhcp_leased()) {
+				o->ip = o->gateway = 0;
+			}
+		}
+		set_note(dhcp_leased() ? "connected" : "connected; no DHCP answer yet");
+	}
+	return rc;
 }
 
 static void iwi_disconnect(void)
 {
+	if (!sc.up || sc.jstate == J_NONE) {
+		return;
+	}
+	mutex_lock(&lock);
+	struct associate_cmd a;
+	memset(&a, 0, sizeof(a));
+	a.type = ASSOC_DISASSOCIATE;
+	memcpy(a.bssid, sc.cur.bssid, 6);
+	memcpy(a.dst, sc.cur.bssid, 6);
+	send_cmd(CMD_ASSOCIATE, &a, sizeof(a), true);
+	sc.jstate = J_NONE;
+	sc.keyed = false;
+	sc.ifc.ip = sc.ifc.gateway = sc.ifc.netmask = 0;
+	set_note("");
+	mutex_unlock(&lock);
 }
 
 static const char *iwi_status(void)

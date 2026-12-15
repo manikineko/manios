@@ -464,6 +464,7 @@ test: $(KERNEL) test-images $(TEST_DISK_ONLY)
 	python3 tests/auth_test.py
 	python3 tests/shutdown_test.py
 	python3 tests/hotfix_test.py
+	python3 tests/wpa_host_test.py
 	python3 tests/installpw_test.py
 	python3 tests/ota_test.py
 	python3 tests/gui_frame_test.py
