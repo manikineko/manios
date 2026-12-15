@@ -95,4 +95,14 @@ int vasprintf(char **s, const char *fmt, va_list ap);
 /* "prefix: message for errno" on stderr. */
 void perror(const char *prefix);
 
+/* scanf (0.33): %d %i %u %o %x %c %s %[set] %n %%, a width and * to skip,
+ * h, l and ll (all as long: a long is 32 bits). No floating point: ManiOS
+ * has no FPU, and %f stops the scan. Returns how many were stored, or EOF
+ * when the input ended first. */
+int sscanf(const char *s, const char *fmt, ...) __attribute__((format(scanf, 2, 3)));
+int vsscanf(const char *s, const char *fmt, __builtin_va_list ap);
+int fscanf(FILE *f, const char *fmt, ...) __attribute__((format(scanf, 2, 3)));
+int vfscanf(FILE *f, const char *fmt, __builtin_va_list ap);
+int scanf(const char *fmt, ...) __attribute__((format(scanf, 1, 2)));
+
 #endif

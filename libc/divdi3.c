@@ -10,6 +10,7 @@ uint64_t __udivdi3(uint64_t n, uint64_t d);
 uint64_t __umoddi3(uint64_t n, uint64_t d);
 int64_t __divdi3(int64_t n, int64_t d);
 int64_t __moddi3(int64_t n, int64_t d);
+int64_t __divmoddi4(int64_t n, int64_t d, int64_t *rem);
 
 uint64_t __udivmoddi4(uint64_t n, uint64_t d, uint64_t *rem)
 {
@@ -82,4 +83,15 @@ int64_t __moddi3(int64_t n, int64_t d)
 	uint64_t r;
 	__udivmoddi4(un, ud, &r);
 	return n < 0 ? (int64_t)(0 - r) : (int64_t)r;
+}
+
+/* GCC calls this one when a program wants both n / d and n % d. */
+int64_t __divmoddi4(int64_t n, int64_t d, int64_t *rem)
+{
+	uint64_t un = n < 0 ? 0 - (uint64_t)n : (uint64_t)n;
+	uint64_t ud = d < 0 ? 0 - (uint64_t)d : (uint64_t)d;
+	uint64_t r;
+	uint64_t q = __udivmoddi4(un, ud, &r);
+	*rem = n < 0 ? (int64_t)(0 - r) : (int64_t)r;
+	return (n < 0) != (d < 0) ? (int64_t)(0 - q) : (int64_t)q;
 }
