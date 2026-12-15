@@ -89,9 +89,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="$(cat VERSION)"
-          # Before 1.0, and before ManiOS has been tried on real hardware,
+          # Before 1.0 (and 1.0 Preview), and before ManiOS has been tried on real hardware,
           # releases are marked as pre-releases.
-          case "$version" in 0.*) pre=--prerelease ;; *) pre= ;; esac
+          case "$version" in 0.*|1.0.0) pre=--prerelease ;; *) pre= ;; esac
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             where=--verify-tag            # the pushed tag
           else
