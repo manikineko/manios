@@ -456,6 +456,10 @@ test: $(KERNEL) test-images $(TEST_DISK_ONLY)
 	python3 tests/gfx_test.py $(KERNEL)
 	python3 tests/vbe_test.py $(KERNEL)
 	python3 tests/desktop_test.py $(KERNEL)
+	python3 tests/auth_test.py
+	python3 tests/shutdown_test.py
+	python3 tests/installpw_test.py
+	python3 tests/ota_test.py
 	python3 tests/gui_frame_test.py
 	python3 tests/gui_test.py $(KERNEL)
 	python3 tests/dos_test.py $(KERNEL)

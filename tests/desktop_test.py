@@ -213,11 +213,11 @@ def clock_face(pane):
     x, y and scale."""
     x, y, w, h = content(pane)
     scale = 1
-    while 48 * (scale + 1) + 20 <= w and CELL_H * (scale + 1) + 30 <= h and scale < 12:
+    while 8 * CELL_W * (scale + 1) + 20 <= w and CELL_H * (scale + 1) + 30 <= h and scale < 12:
         scale += 1
     small = 2 if scale >= 6 else 1
     block = CELL_H * scale + 8 + CELL_H * small
-    return x + (w - 48 * scale) // 2, y + (h - block) // 2, scale
+    return x + (w - 8 * CELL_W * scale) // 2, y + (h - block) // 2, scale
 
 
 def ink(s, x, y, w, h, color, tol=40, need=3):

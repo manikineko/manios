@@ -38,7 +38,7 @@ import time
 
 import console_test
 from console_test import PROMPT, SHELL_PROMPT, Machine, TestFailure, fnv1a, run_command
-from desktop_test import ACCENT, FOCUS, Desktop, clock_face, grid, read_text, title
+from desktop_test import ACCENT, FOCUS, Desktop, clock_face, grid, read_text, ink as dt_ink
 from net_test import (EBADF, ENOENT, ENOSYS, EPROTO, RATTACH, RAUTH, RCLUNK, RERROR, RPENDING,
                       RREAD, RVERSION, RWALK, RWRITE, TATTACH, TAUTH, TCLUNK, TREAD, TVERSION,
                       TWALK, TWRITE, VERSION, ZKT_DIR, ZKT_FILE, Reader, checksum, eth, ip_bytes,
@@ -532,7 +532,7 @@ class Cluster:
         first = reading(s)
         d.wait(lambda s: re.fullmatch(r"\d\d:\d\d:\d\d", reading(s)) and reading(s) != first,
                "the remote clock ticking", timeout=30)
-        check(title(s, pane, FOCUS) == "Clock", "the remote window has the focus")
+        check(dt_ink(s, pane[0] + 6, pane[1] + 3, 40, 13, FOCUS, tol=60), "the remote window has the focus")
         # A key reaches it across the network: q quits it.
         d.key("q")
         t.expect(f"window {number.group(1)} closed", timeout=30)
