@@ -690,8 +690,12 @@ OpenBSD's libc, from the same commit.
   written for the ManiOS kernel that follows OpenBSD's register
   sequences, command layouts and ring handling; it does not include
   the OpenBSD source files.
-- **Modifications:** polled and lazy bring-up, scan only; firmware read
-  from a file, which ManiOS does not ship (Intel's licence does not
-  allow it inside this image).
+- **Modifications:** polled, and brought up on first use; it scans,
+  joins open and WPA2-PSK networks and carries data (1.0.1). The WPA2
+  handshake and CCMP are ManiOS's own (`zkt/net/wpa.c`). The association
+  notice is read with the padding FreeBSD's iwi(4) gives it, a fact about
+  the firmware's interface. The firmware is read from a file, which
+  ManiOS does not ship (Intel's licence does not allow it inside this
+  image).
 - **Notice preserved at:** the header of `zkt/drivers/iwi.c`, which
   carries the ISC copyright and permission notice.
