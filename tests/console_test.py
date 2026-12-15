@@ -562,7 +562,7 @@ def failed_boot_on_screen(kernel):
     """A deliberately undersized machine must show its failure on screen.
     As the embedded boot archive grows, exhaustion may occur in the physical
     allocator before the later user-program self-test is reached."""
-    m = Machine(kernel, memory=3)
+    m = Machine(kernel, memory=6)
     try:
         m.expect("*** ZKT PANIC: selftest: ", timeout=60)
         reason = m.expect("System halted.")
@@ -577,10 +577,10 @@ def failed_boot_on_screen(kernel):
                 raise TestFailure(f"the screen lacks {needle!r}:\n{screen}")
         if reason.startswith("user") and "Self-tests: memory, interrupts, threads" not in screen:
             raise TestFailure(f"the screen lacks preceding self-test progress:\n{screen}")
-        print("PASS: [3 MiB] a failed self-test stops the quiet boot, on the screen")
+        print("PASS: [6 MiB] a failed self-test stops the quiet boot, on the screen")
         return 0
     except TestFailure as e:
-        print(f"FAIL: [3 MiB] {e}")
+        print(f"FAIL: [6 MiB] {e}")
         return 1
     finally:
         m.close()

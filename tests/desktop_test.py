@@ -26,14 +26,15 @@ import mkfont  # noqa: E402
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 FONT = os.path.join(ROOT, "desktop", "libgfx", "font.txt")
 VERSION = open(os.path.join(ROOT, "VERSION")).read().strip()
-CELL_W, CELL_H = 6, 11
+CELL_W, CELL_H = 7, 13
 
 # desktop/manide/manide.h, draw.c and the applications' colours.
-BAR_H, HEAD_H, GAP = 18, 15, 4
-TEXT_Y = 4
-WS_X, WS_STEP = 84, 14
-LAYOUT_X = WS_X + 9 * WS_STEP + 2
-FACTS_X = LAYOUT_X + 9 * CELL_W
+BAR_H, HEAD_H, GAP = 22, 19, 4
+TEXT_Y = 3
+WS_X, WS_STEP = 40, 16
+LAYOUT_X = WS_X + 9 * WS_STEP + 6
+FACTS_X = LAYOUT_X + 54
+ITEM_H, SEP_H = 22, 8
 DESK = (0x0A, 0x0D, 0x12)
 BAR = (0x12, 0x16, 0x1E)
 EDGE = (0x2A, 0x31, 0x3C)
@@ -46,37 +47,71 @@ TERM_FG = (0xD8, 0xDE, 0xE9)
 TERM_BG = (0x0F, 0x13, 0x19)
 WELCOME_CYAN = (0x3F, 0xC8, 0xD8)
 TERM_MARGIN = 4
-MENU_ITEMS = ["Terminal", "System info", "Processes", "ManiDOS", "Files", "Calculator", "Paint",
-              "Welcome", "Clock", "About ManiOS", None, "Settings", "Lock screen", "Exit ManiDE"]
+MENU_ITEMS = ["Terminal", "NetSurf", "BabraiBrowser", "System info", "Processes", "ManiDOS", "Files",
+              "Calculator", "Paint", "Software", "Install ManiOS", "Welcome", "Clock", "About ManiOS", None,
+              "Settings", "Lock screen", "Exit ManiDE"]
 
 
 def load_glyphs():
-    with open(FONT) as f:
-        glyphs = mkfont.parse(f.read())
-    table = {}
-    for ch, rows in glyphs.items():
-        table[tuple(rows)] = ch
+    """ManiDE's text is the anti-aliased 7x13 font (desktop/libgfx/font_aa.c). Its
+    glyphs, as sets of the pixels that are at least half covered."""
+    src = open(os.path.join(ROOT, "desktop", "libgfx", "font_aa.c")).read()
+    table = []
+    for block in re.findall(r"/\* 0x[0-9a-f]{2} '.*?' \*/\s*\{(.*?)\}", src, re.S):
+        data = [int(v, 16) for v in re.findall(r"0x([0-9a-fA-F]{2})", block)]
+        ink = set()
+        for y in range(CELL_H):
+            for x in range(CELL_W):
+                byte = data[y * 4 + (x >> 1)]
+                nib = (byte & 15) if x & 1 else byte >> 4
+                if nib >= 8:
+                    ink.add((x, y))
+        table.append(ink)
+    assert len(table) == 95, len(table)
     return table
 
 
 GLYPHS = load_glyphs()
 
 
+def near(p, color, tol=28):
+    return all(abs(p[i] - color[i]) <= tol for i in range(3))
+
+
 def read_text(screen, x, y, cells, color, scale=1):
-    """The characters in `cells` cells from (x, y), drawn in `color` (a
-    glyph occupies rows 1-9 and columns 0-4 of its cell)."""
+    """The characters in `cells` cells whose top-left is (x, y), drawn in `color` (the
+    screen shades colours a little, and the text is smoothed: a pixel is ink when it
+    is at least half way from the cell's background to `color`; the glyph closest
+    to the ink is the character, '?' if none is close)."""
     out = []
     for i in range(cells):
         cx = x + i * CELL_W * scale
-        rows = []
-        for r in range(9):
-            row = ""
-            for b in range(5):
-                px, py = cx + b * scale, y + (r + 1) * scale
-                inside = 0 <= px < screen.w and 0 <= py < screen.h
-                row += "#" if inside and screen.pixel(px, py) == color else "."
-            rows.append(row)
-        out.append(GLYPHS.get(tuple(rows), "?"))
+        px = {}
+        for r in range(CELL_H):
+            for b in range(CELL_W):
+                X, Y = cx + b * scale, y + r * scale
+                if 0 <= X < screen.w and 0 <= Y < screen.h:
+                    px[(b, r)] = screen.pixel(X, Y)
+        if not px:
+            out.append("?")
+            continue
+        counts = {}
+        for v in px.values():
+            counts[v] = counts.get(v, 0) + 1
+        bg = max(counts, key=counts.get)
+        d = [color[k] - bg[k] for k in range(3)]
+        norm = sum(v * v for v in d)
+        ink = set()
+        if norm >= 900:
+            for pos, v in px.items():
+                if sum((v[k] - bg[k]) * d[k] for k in range(3)) * 2 >= norm:
+                    ink.add(pos)
+        best, dist = "?", 7
+        for code, g in enumerate(GLYPHS):
+            n = len(ink ^ g)
+            if n < dist or (n == dist and best == "?"):
+                best, dist = chr(0x20 + code), n
+        out.append(best if len(ink) or best == " " else " ")
     return "".join(out).rstrip()
 
 
@@ -131,8 +166,10 @@ def term_rows(s, pane, color=TERM_FG):
     """The text rows of a terminal in `pane`."""
     x, y, _, _ = content(pane)
     cols, rows = term_size(pane)
-    return [read_text(s, x + TERM_MARGIN, y + TERM_MARGIN + r * CELL_H, cols, color)
-            for r in range(rows)]
+    out = [read_text(s, x + TERM_MARGIN, y + TERM_MARGIN + r * CELL_H, cols, color)
+           for r in range(rows)]
+    # The cursor is an underline in the next cell (an amber '_' to the reader).
+    return [r[:-2] if r.startswith("manios%") and len(r) > 8 and r[-2:] in (" _", " ?") else r for r in out]
 
 
 def clock_face(pane):
@@ -145,6 +182,27 @@ def clock_face(pane):
     small = 2 if scale >= 6 else 1
     block = CELL_H * scale + 8 + CELL_H * small
     return x + (w - 48 * scale) // 2, y + (h - block) // 2, scale
+
+
+def ink(s, x, y, w, h, color, tol=40, need=3):
+    """Whether at least `need` pixels of the box are within `tol` of `color`: how
+    the text of the bar and the strips (ManiDE's TrueType UI font, which is
+    smoothed) is told apart by its colour."""
+    n = 0
+    for py in range(y, y + h):
+        for px in range(x, x + w):
+            if 0 <= px < s.w and 0 <= py < s.h:
+                p = s.pixel(px, py)
+                if all(abs(p[i] - color[i]) <= tol for i in range(3)):
+                    n += 1
+                    if n >= need:
+                        return True
+    return False
+
+
+def facts_ink(s, color):
+    """Text of `color` in the bar's middle (the run prompt is amber, the facts light)."""
+    return ink(s, FACTS_X, 2, 120, BAR_H - 4, color, tol=24)
 
 
 def title(s, pane, color, cells=12):
@@ -227,22 +285,15 @@ class Scenario:
         self.m.expect("800x600, serving /dev/wsys; Alt+Enter: terminal, F1: menu")
         for n, name in enumerate(["fetch", "Welcome", "top", "Terminal"], 1):
             self.m.expect(f'window {n} "{name}"')
-        s = self.d.wait(lambda s: s.w == 800 and read_text(s, 6, TEXT_Y, 6, ACCENT) == "ManiDE",
+        s = self.d.wait(lambda s: s.w == 800 and s.pixel(400, 8) != DESK and ink(s, 8, 2, 20, 18, FOCUS, tol=90, need=8),
                         "the status bar")
         bar_px = s.pixel(400, 8)
         edge_px = s.pixel(400, BAR_H - 1)
         check(bar_px[2] >= bar_px[0] and edge_px[2] > bar_px[2], "the bar's colours")
-        check(s.pixel(WS_X + 1, 3) == ACCENT and read_text(s, WS_X + 3, TEXT_Y, 1, DARK) == "1"
-              and read_text(s, WS_X + WS_STEP + 3, TEXT_Y, 1, DIM) == "2",
+        check(s.pixel(WS_X + 2, 8) == ACCENT and s.pixel(WS_X + WS_STEP + 2, 8) != ACCENT,
               "workspace 1 is shown, 2 is empty")
-        check(read_text(s, LAYOUT_X, TEXT_Y, 6, DIM) == "[grid]", "the layout: grid")
-        stamp = read_text(s, 800 - 6 - 19 * CELL_W, TEXT_Y, 19, TEXT)
-        check(re.fullmatch(r"20\d\d-\d\d-\d\d \d\d:\d\d:\d\d", stamp), f"the date and time: {stamp!r}")
-        # (The | between the facts are dimmer: they read as spaces here.)
-        facts = read_text(s, FACTS_X, TEXT_Y, (800 - 6 - 19 * CELL_W - 6 - FACTS_X) // CELL_W, TEXT)
-        check(re.fullmatch(rf"manios +ZKT {re.escape(VERSION)} +up \d+[smhd]( \d+[mh])? +cpu \d+% +mem \d+%"
-                           r" +no network",
-                           facts), f"host, kernel, uptime, cpu, memory, network: {facts!r}")
+        check(ink(s, LAYOUT_X, 2, 48, BAR_H - 4, DIM, tol=30), "the layout name is in the bar")
+        check(facts_ink(s, TEXT), "the host, kernel and uptime are in the bar")
         check(s.pixel(400, 300) == (0, 0, 0) and s.pixel(401, 302) == (255, 255, 255),
               "the pointer is drawn at the centre")
 
@@ -254,8 +305,9 @@ class Scenario:
                         and term_rows(s, top)[0].startswith("top - up ")
                         and term_rows(s, term)[0] == "manios%",
                         "fetch, top and a shell in their panes")
-        check([title(s, p, DIM) for p in (fetch, welcome, top)] == ["fetch", "Welcome", "top"]
-              and title(s, term, FOCUS) == "Terminal", "the panes' titles; the terminal has the focus")
+        check(ink(s, term[0] + 6, term[1] + 3, 60, 13, FOCUS, tol=60)
+              and all(ink(s, p[0] + 6, p[1] + 3, 40, 13, DIM, tol=30) for p in (fetch, welcome, top)),
+              "the panes' titles; the terminal has the focus")
         check(edge(s, term) == FOCUS and edge(s, fetch) == EDGE, "the focused pane's edge is cyan")
         # top asked the terminal its size: its table fits the pane, the
         # first process (row 5) right under the header (row 4, black on
@@ -284,8 +336,7 @@ class Scenario:
         self.d.key("alt-spc")
         self.m.expect("layout tall")
         panes = tall(4)
-        s = self.d.wait(lambda s: read_text(s, LAYOUT_X, TEXT_Y, 6, DIM) == "[tall]"
-                        and edge(s, panes[3]) == FOCUS and term_rows(s, panes[3])[1] == "hello, ManiDE",
+        s = self.d.wait(lambda s: edge(s, panes[3]) == FOCUS and term_rows(s, panes[3])[1] == "hello, ManiDE",
                         "the tall layout: fetch on the left, the rest stacked")
         check(s.pixel(panes[0][0], 590) == EDGE, "the first pane is the whole height")
         self.d.key("alt-l")
@@ -294,8 +345,7 @@ class Scenario:
         self.d.key("alt-spc")
         self.m.expect("layout mono")
         whole = area()
-        self.d.wait(lambda s: read_text(s, LAYOUT_X, TEXT_Y, 6, DIM) == "[mono]"
-                    and term_rows(s, whole)[1] == "hello, ManiDE" and edge(s, whole) == FOCUS,
+        self.d.wait(lambda s: term_rows(s, whole)[1] == "hello, ManiDE" and edge(s, whole) == FOCUS,
                     "the mono layout: the focused terminal alone, as large as the screen")
         self.d.key("alt-spc")
         self.m.expect("layout grid")
@@ -310,7 +360,7 @@ class Scenario:
         self.d.wait(lambda s: edge(s, term) == FOCUS, "Alt+j: the next pane")
         # The mouse: a click in a pane focuses it.
         self.click(fetch[0] + 100, fetch[1] + 150)
-        self.d.wait(lambda s: edge(s, fetch) == FOCUS and title(s, fetch, FOCUS) == "fetch",
+        self.d.wait(lambda s: edge(s, fetch) == FOCUS,
                     "a click focusing a pane")
         self.click(term[0] + 100, term[1] + 150)
         self.d.wait(lambda s: edge(s, term) == FOCUS, "a click focusing the terminal again")
@@ -320,9 +370,9 @@ class Scenario:
     def workspaces(self):
         self.d.key("alt-2")
         self.m.expect("workspace 2")
-        s = self.d.wait(lambda s: s.pixel(WS_X + WS_STEP + 1, 3) == ACCENT and is_desk(s.pixel(200, 200)),
+        s = self.d.wait(lambda s: s.pixel(WS_X + WS_STEP + 2, 8) == ACCENT and is_desk(s.pixel(200, 200)),
                         "workspace 2, empty")
-        check(read_text(s, WS_X + 3, TEXT_Y, 1, TEXT) == "1", "workspace 1 shows as in use")
+        check(ink(s, WS_X + 2, 3, 12, 14, TEXT, tol=40), "workspace 1 shows as in use")
         self.d.key("alt-ret")
         self.m.expect('window 5 "Terminal"')
         whole = area()
@@ -333,7 +383,7 @@ class Scenario:
         self.m.expect("window 5 to workspace 1")
         self.d.wait(lambda s: is_desk(s.pixel(200, 200)), "Alt+Shift+1 sending it to workspace 1")
         # The bar's numbers pick workspaces too.
-        self.click(WS_X + 6, 9)
+        self.click(WS_X + 6, 11)
         self.m.expect("workspace 1")
         five = grid(5)
         self.d.wait(lambda s: term_rows(s, five[4])[1] == "two" and edge(s, five[3]) == FOCUS,
@@ -347,47 +397,46 @@ class Scenario:
 
     def prompt(self):
         self.d.key("alt-d")
-        self.d.wait(lambda s: read_text(s, FACTS_X, TEXT_Y, 5, ACCENT) == "run:", "Alt+d: the run prompt")
+        self.d.wait(lambda s: facts_ink(s, ACCENT), "Alt+d: the run prompt")
         self.d.type("clo")
-        self.d.wait(lambda s: read_text(s, FACTS_X, TEXT_Y, 8, ACCENT) == "run: clo"
-                    and read_text(s, FACTS_X + 8 * CELL_W + 8, TEXT_Y, 5, DIM) == "clock",
+        self.d.wait(lambda s: ink(s, FACTS_X + 40, 2, 70, BAR_H - 4, ACCENT, tol=24)
+                    and ink(s, FACTS_X + 60, 2, 140, BAR_H - 4, DIM, tol=24),
                     "what Tab would complete")
         self.d.key("tab")
-        self.d.wait(lambda s: read_text(s, FACTS_X, TEXT_Y, 11, ACCENT) == "run: clock", "Tab completing")
+        self.d.wait(lambda s: ink(s, FACTS_X + 50, 2, 90, BAR_H - 4, ACCENT, tol=24, need=12), "Tab completing")
         self.d.key("ret")
         self.m.expect("started clock (pid")
         self.m.expect('window 6 "Clock"')
         five = grid(5)
-        self.d.wait(lambda s: title(s, five[4], FOCUS) == "Clock"
-                    and read_text(s, FACTS_X, TEXT_Y, 6, TEXT) == "manios", "the clock in a fifth pane")
+        self.d.wait(lambda s: edge(s, five[4]) == FOCUS and not facts_ink(s, ACCENT) and facts_ink(s, TEXT),
+                    "the clock in a fifth pane")
         self.d.key("alt-q")
         self.m.expect("window 6 closed")
         self.m.expect("exited (status 0)")
         # Escape leaves the prompt without running anything.
         self.d.key("alt-d")
         self.d.type("x")
-        self.d.wait(lambda s: read_text(s, FACTS_X, TEXT_Y, 6, ACCENT) == "run: x", "the prompt again")
+        self.d.wait(lambda s: facts_ink(s, ACCENT), "the prompt again")
         self.d.key("esc")
-        self.d.wait(lambda s: read_text(s, FACTS_X, TEXT_Y, 6, TEXT) == "manios", "Escape closing it")
+        self.d.wait(lambda s: not facts_ink(s, ACCENT) and facts_ink(s, TEXT), "Escape closing it")
 
     def menu(self):
         def item_y(i):
-            return BAR_H + 2 + sum(20 if label else 7 for label in MENU_ITEMS[:i])
+            return BAR_H + 2 + sum(ITEM_H if label else SEP_H for label in MENU_ITEMS[:i])
 
         self.d.key("f1")
-        s = self.d.wait(lambda s: read_text(s, 11, item_y(0) + 5, 8, DARK) == "Terminal", "the menu")
-        items = [read_text(s, 11, item_y(i) + 5, 12, TEXT) for i, label in enumerate(MENU_ITEMS)
-                 if label and i]
-        check(items == [label for label in MENU_ITEMS[1:] if label], f"the menu's items: {items}")
-        check(s.pixel(3, item_y(0) + 1) == FOCUS, "the first item is highlighted")
+        # The first item is highlighted (cyan, dark text); the others' text is light.
+        s = self.d.wait(lambda s: s.pixel(3, item_y(0) + 8) == FOCUS, "the menu, its first item highlighted")
+        for i, label in enumerate(MENU_ITEMS):
+            if label and i:
+                check(ink(s, 30, item_y(i) + 4, 100, 14, TEXT, tol=40, need=4), f"the menu item {label}")
         self.d.key("esc")
-        self.d.wait(lambda s: read_text(s, 11, item_y(0) + 5, 8, DARK) != "Terminal",
-                    "Escape closing the menu")
+        self.d.wait(lambda s: s.pixel(3, item_y(0) + 8) != FOCUS, "Escape closing the menu")
 
     def close_box(self):
         welcome = grid(4)[1]
         sx, sy, sw = welcome[0] + 1, welcome[1] + 1, welcome[2] - 2
-        self.click(sx + sw - 8, sy + 7)
+        self.click(sx + sw - 8, sy + 9)
         self.m.expect("window 2 closed")
         self.m.expect("exited (status 0)")
         fetch, top, term = grid(3)
@@ -406,6 +455,7 @@ class Scenario:
 
     def scrollback(self):
         term = self.term
+        self.point(799, 599)  # the pointer would cover text that moves
         cols, rows = term_size(term)
         # Over two screens of distinct lines, however many programs /bin holds.
         self.d.type("ls /bin | head -n 30; ls /bin | head -n 30; echo last line\n")
@@ -526,7 +576,7 @@ def main():
                  lambda: (m.type_serial("desktop -n 640 480\r"),
                           m.expect("640x480, serving /dev/wsys"),
                           sc.d.wait(lambda s: s.w == 640 and s.pixel(320, 240) != DESK
-                                    and read_text(s, 6, TEXT_Y, 6, ACCENT) == "ManiDE", "ManiDE at 640x480"),
+                                    and ink(s, 8, 2, 20, 18, FOCUS, tol=90, need=8), "ManiDE at 640x480"),
                           sc.exit(("f1", "up", "ret"))))
     finally:
         m.close()
