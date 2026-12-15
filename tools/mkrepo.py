@@ -349,6 +349,8 @@ def main():
     ap.add_argument("--downloads", required=True, type=Path)
     ap.add_argument("--key", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--os-image", action="append", default=[], metavar="KIND=FILE",
+                    help="a system boot area for osupdate (KIND: full, or base); read for its version")
     ap.add_argument("--cd", type=Path, help="also write the install CD's copy (8.3 names) here")
     args = ap.parse_args()
     try:
@@ -398,11 +400,29 @@ def main():
     for g, members in groups.items():
         if not re.match(r"^[a-z0-9][a-z0-9_-]{0,15}$", g) or not members or any(m not in names for m in members):
             sys.exit(f"group {g}: needs a short name and packages that exist")
+    os_lines = []
+    for spec in args.os_image:
+        kind, _, path = spec.partition("=")
+        if kind not in ("full", "base") or not path:
+            sys.exit("mkrepo: --os-image KIND=FILE, KIND full or base")
+        img = Path(path).read_bytes()
+        if img[:8] != b"ZKTBOOT1":
+            sys.exit(f"mkrepo: {path} is not a ManiOS boot area")
+        ver = img[48:64].split(b"\0")[0].decode()
+        name = f"os/manios{'-base' if kind == 'base' else ''}-{ver}.bin"
+        (out / "os").mkdir(exist_ok=True)
+        (out / name).write_bytes(img)
+        os_lines.append(f"os {ver} {kind} {name} {len(img)} {hashlib.sha256(img).hexdigest()}")
     text = index_text(pkgs, groups).encode()
     if any(b > 127 for b in text):
         sys.exit("mkrepo: the index must be ASCII")
     key = nacl.signing.SigningKey(bytes.fromhex(args.key.read_text().strip()))
     sig = key.sign(text).signature
+    if os_lines:
+        os_txt = ("# ManiOS system images (osupdate): os VERSION KIND FILE SIZE SHA256\n"
+                  + "\n".join(os_lines) + "\n").encode()
+        (out / "os" / "os.txt").write_bytes(os_txt)
+        (out / "os" / "os.sig").write_text(key.sign(os_txt).signature.hex() + "\n")
     (out / "index.txt").write_bytes(text)
     (out / "index.sig").write_text(sig.hex() + "\n")
     (out / "index.json").write_text(json.dumps({

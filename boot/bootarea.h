@@ -18,6 +18,7 @@
 #define BOOTAREA_VERSION 2 /* 2 (0.17.1): with BA_LOAD_ADDR */
 #define BOOTAREA_ALIGN 2048
 #define BOOTAREA_PARTITION_TYPE 0xDA /* "non-filesystem data" */
+#define BOOTAREA_SPARE_TYPE 0xDB     /* the other slot (OTA updates): the loader ignores it */
 
 /* Header offsets. */
 #define BA_MAGIC       0   /* 8 bytes */

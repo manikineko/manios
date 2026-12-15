@@ -110,6 +110,8 @@ static int confirm(void)
 	return !strcmp(line, "yes");
 }
 
+#define OTA_DISK_SECTORS (128 * 2048) /* from this size on: two system slots */
+#define SLOT_SECTORS (16 * 2048)
 #define DATA_MIN_SECTORS (8 * 2048)   /* 8 MiB */
 #define DATA_MAX_SECTORS 4190000       /* FAT16's 2 GiB, a little under */
 
@@ -545,6 +547,14 @@ int main(int argc, char **argv)
 	uint32_t disk_sectors = st.size / SECTOR;
 	uint32_t area_sectors = (total + SECTOR - 1) / SECTOR;
 	uint32_t part_sectors = (area_sectors + ALIGN_SECTORS - 1) / ALIGN_SECTORS * ALIGN_SECTORS;
+	/* On a big disk (128 MiB and up) there are two system slots of 16 MiB
+	 * each: the running one (type 0xDA) and a spare (0xDB, at the end of the
+	 * disk) that osupdate writes the next version to and then swaps. */
+	int two_slots = c.profile && disk_sectors >= OTA_DISK_SECTORS;
+	if (two_slots && part_sectors < SLOT_SECTORS) {
+		part_sectors = SLOT_SECTORS;
+	}
+	uint32_t spare_start = two_slots ? (disk_sectors - part_sectors) / ALIGN_SECTORS * ALIGN_SECTORS : 0;
 	uint32_t data_start = START_SECTOR + part_sectors, data_sectors = 0;
 	uint32_t need = START_SECTOR + part_sectors + (c.profile ? DATA_MIN_SECTORS : 0);
 	if (disk_sectors < need) {
@@ -553,7 +563,7 @@ int main(int argc, char **argv)
 		return fail("the disk is too small", needs);
 	}
 	if (c.profile) {
-		data_sectors = disk_sectors - data_start;
+		data_sectors = (two_slots ? spare_start : disk_sectors) - data_start;
 		data_sectors = data_sectors > DATA_MAX_SECTORS ? DATA_MAX_SECTORS : data_sectors;
 	}
 
@@ -610,11 +620,12 @@ int main(int argc, char **argv)
 	if (c.profile) {
 		printf("  profile:   %s\n"
 		       "  system:    %s (%lu KiB)\n"
-		       "  data:      FAT16, %lu MiB (%sp2)\n"
+		       "  data:      FAT16, %lu MiB (%sp2)%s\n"
 		       "  packages:  %s\n"
 		       "  from:      %s\n",
 		       c.profile->title, from, (unsigned long)(total / 1024),
-		       (unsigned long)(data_sectors / 2048), disk, packages[0] ? packages : "none",
+		       (unsigned long)(data_sectors / 2048), disk,
+		       two_slots ? ", and a spare system slot for osupdate" : "", packages[0] ? packages : "none",
 		       packages[0] ? c.repo : "-");
 	}
 	printf("The installed system's command line: \"%s\"\n", line);
@@ -683,6 +694,16 @@ int main(int argc, char **argv)
 		for (int i = 0; i < 4; i++) {
 			entry[8 + i] = (uint8_t)(first >> (8 * i));
 			entry[12 + i] = (uint8_t)(count >> (8 * i));
+		}
+	}
+	if (two_slots) {
+		uint8_t *entry = mbr + 446 + 32; /* the third entry: the spare slot */
+		entry[1] = 0xFE, entry[2] = 0xFF, entry[3] = 0xFF;
+		entry[4] = BOOTAREA_SPARE_TYPE;
+		entry[5] = 0xFE, entry[6] = 0xFF, entry[7] = 0xFF;
+		for (int i = 0; i < 4; i++) {
+			entry[8 + i] = (uint8_t)(spare_start >> (8 * i));
+			entry[12 + i] = (uint8_t)(part_sectors >> (8 * i));
 		}
 	}
 	mbr[510] = 0x55;
