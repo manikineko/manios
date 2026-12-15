@@ -528,14 +528,21 @@ static int read_file(const char *path, uint8_t *buf, size_t max)
 	return (int)got;
 }
 
-/* The firmware lives in <disk>/manios/firmware/ (a package puts it there) or /boot/firmware/. */
-static int find_firmware(const char *name, uint8_t *buf, size_t max)
+/* The firmware lives in <disk>/manios/firmware/ (a package puts it there)
+ * or /boot/firmware/. An 8.3 name is tried too, for disks (FAT, ISO 9660
+ * without Rock Ridge) that cannot hold "iwi-bss". */
+static int find_firmware(uint8_t *buf, size_t max)
 {
+	static const char *const names[] = { "iwi-bss", "iwibss.fw", "IWIBSS.FW" };
+	static const char *const dirs[] = { "manios/firmware", "MANIOS/FIRMWARE" };
 	char path[96];
-	ksnprintf(path, sizeof(path), "/boot/firmware/%s", name);
-	int n = read_file(path, buf, max);
-	if (n > 0) {
-		return n;
+	int n;
+	for (unsigned i = 0; i < 3; i++) {
+		ksnprintf(path, sizeof(path), "/boot/firmware/%s", names[i]);
+		n = read_file(path, buf, max);
+		if (n > 0) {
+			return n;
+		}
 	}
 	struct file *dir;
 	if (vfs_open("/n", OREAD, &dir) != 0) {
@@ -543,11 +550,15 @@ static int find_firmware(const char *name, uint8_t *buf, size_t max)
 	}
 	struct dirent e;
 	while (vfs_readdir(dir, &e) == 1) {
-		ksnprintf(path, sizeof(path), "/n/%s/manios/firmware/%s", e.name, name);
-		n = read_file(path, buf, max);
-		if (n > 0) {
-			vfs_close(dir);
-			return n;
+		for (unsigned d = 0; d < 2; d++) {
+			for (unsigned i = 0; i < 3; i++) {
+				ksnprintf(path, sizeof(path), "/n/%s/%s/%s", e.name, dirs[d], names[i]);
+				n = read_file(path, buf, max);
+				if (n > 0) {
+					vfs_close(dir);
+					return n;
+				}
+			}
 		}
 	}
 	vfs_close(dir);
@@ -701,10 +712,10 @@ static int bring_up(void)
 		set_note("no memory for the firmware file");
 		return -ENOMEM;
 	}
-	int n = find_firmware("iwi-bss", file, FW_MAX_BYTES);
+	int n = find_firmware(file, FW_MAX_BYTES);
 	if (n < (int)sizeof(struct fw_hdr)) {
 		dma_free(file, FW_MAX_BYTES);
-		set_note("no firmware: put iwi-bss in manios/firmware/");
+		set_note("no firmware: put iwibss.fw in manios/firmware/");
 		return -ENOENT;
 	}
 	const struct fw_hdr *h = (const struct fw_hdr *)file;
