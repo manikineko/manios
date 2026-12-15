@@ -586,7 +586,8 @@ def main():
     session = os.path.join(tmpdir, "SESSION")
     with open(session, "w") as f:
         f.write("term fetch\nwelcome\nterm top\nterm\n")
-    subprocess.run(["/usr/sbin/mkfs.fat", disk], check=True, capture_output=True)
+    subprocess.run(["mformat", "-i", disk, "-T", "8192", "-h", "16", "-s", "32", "::"], check=True,
+                   capture_output=True)  # mtools: what CI has
     subprocess.run(["mcopy", "-i", disk, session, "::SESSION"], check=True)
     m = Machine(kernel, ["-drive", f"file={disk},format=raw,if=ide"])
     try:

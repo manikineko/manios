@@ -72,7 +72,8 @@ def main():
     pw = os.path.join(work, "wifi.txt")
     with open(pw, "w") as f:
         f.write("secret123\n")
-    subprocess.run(["/usr/sbin/mkfs.fat", "-n", "WIFI", other], check=True, capture_output=True)
+    subprocess.run(["mformat", "-i", other, "-T", "32768", "-h", "16", "-s", "32", "-v", "WIFI", "::"],
+                   check=True, capture_output=True)  # mtools: what CI has
     subprocess.run(["mcopy", "-i", other, pw, "::WIFI.TXT"], check=True)
     m = Machine(None, ["-boot", "d", "-cdrom", iso, "-drive", f"file={disk},format=raw,if=ide",
                        "-drive", f"file={other},format=raw,if=ide"], 64)
