@@ -19,7 +19,7 @@ def run_command(m, how, command, needles):
 
 def main():
     kernel = os.path.join(HERE, "..", "build", "manios-zkt.elf")
-    m = Machine(kernel, ["-rtc", "base=2000-06-01", "-device", "AC97"], memory=32)
+    m = Machine(kernel, ["-rtc", "base=2000-06-01", "-device", "AC97", "-usb"], memory=32)
     try:
         m.expect(SHELL_PROMPT, timeout=90)
         time.sleep(2)
@@ -31,6 +31,9 @@ def main():
         run_command(m, "serial", 'date -s "2026-02-30 10:00"', ["not a valid"])
         run_command(m, "serial", "date -s @1800000000", ["2027-01-15 08:00:0"])
         print("PASS: date shows and sets the clock", flush=True)
+        run_command(m, "serial", "lspci", ["8086:7000"])
+        run_command(m, "serial", "lsusb", ["UHCI", "no USB driver yet"])
+        print("PASS: lspci and lsusb list the PCI devices and USB controllers", flush=True)
         run_command(m, "serial", "cat /dev/volume", ["80"])
         run_command(m, "serial", "echo up > /dev/volume", [])
         run_command(m, "serial", "cat /dev/volume", ["90"])

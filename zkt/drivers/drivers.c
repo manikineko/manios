@@ -39,6 +39,7 @@ void drivers_init(void)
 	ata_init();
 	floppy_init();
 	pci_init();
+	pci_register_device();
 	ahci_init();
 	virtio_blk_init();
 	pcspeaker_register();

@@ -680,3 +680,18 @@ OpenBSD's libc, from the same commit.
 - **Location in this repo:** `libc/ed25519.c` follows TweetNaCl's field
   and group arithmetic for Ed25519 signature verification (0.29.0); the
   curve constants were recomputed from RFC 8032, and signing was left out.
+
+## iwi(4) register and ring layouts (Intel PRO/Wireless 2200BG driver)
+
+- **Origin:** OpenBSD `sys/dev/pci/if_iwi.c`, `if_iwireg.h` (Damien
+  Bergamini), master as of December 2026
+- **License:** ISC
+- **Location in this repo:** `zkt/drivers/iwi.c`. It is a new driver
+  written for the ManiOS kernel that follows OpenBSD's register
+  sequences, command layouts and ring handling; it does not include
+  the OpenBSD source files.
+- **Modifications:** polled and lazy bring-up, scan only; firmware read
+  from a file, which ManiOS does not ship (Intel's licence does not
+  allow it inside this image).
+- **Notice preserved at:** the header of `zkt/drivers/iwi.c`, which
+  carries the ISC copyright and permission notice.

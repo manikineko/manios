@@ -8,13 +8,17 @@
 
 #define WIFI_SSID_MAX 32
 #define WIFI_PASS_MAX 64
-#define WIFI_MAX_NETS 8
+#define WIFI_MAX_NETS 12
+
+/* What a scan saw: how a network is secured. */
+enum { WIFI_SEC_OPEN, WIFI_SEC_WEP, WIFI_SEC_WPA, WIFI_SEC_WPA2 };
 
 struct wifi_bss {
 	char ssid[WIFI_SSID_MAX + 1];
 	bool secure;      /* true = WPA2-PSK, false = Open */
 	uint8_t signal;   /* 0..100% */
 	uint8_t channel;  /* 802.11 channel */
+	uint8_t security; /* WIFI_SEC_*; 0 from the virtual stub, where secure says it */
 };
 
 struct wifi_driver {
@@ -22,6 +26,7 @@ struct wifi_driver {
 	int (*scan)(struct wifi_bss *out, int max_nets);
 	int (*connect)(const char *ssid, const char *pass);
 	void (*disconnect)(void);
+	const char *(*status)(void); /* optional: why nothing works, or "" */
 };
 
 /* Registers a real 802.11 hardware driver; overrides the virtual fallback. */

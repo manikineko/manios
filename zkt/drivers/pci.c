@@ -4,6 +4,8 @@
 #include "pci.h"
 #include "io.h"
 #include "kprintf.h"
+#include "device.h"
+#include "kstring.h"
 
 #define CONFIG_ADDRESS 0xCF8
 #define CONFIG_DATA    0xCFC
@@ -120,4 +122,35 @@ uint32_t pci_bar_io(const struct pci_device *d, int i)
 uint32_t pci_bar_mem(const struct pci_device *d, int i)
 {
 	return (d->bar[i] & 1) ? 0 : d->bar[i] & PCI_BAR_MEM_MASK;
+}
+
+/* /dev/pci: one line per device, "BB:DD.F VVVV:DDDD CC SS PP IRQ" (hex),
+ * for lspci and lsusb. */
+static long pci_read(struct device *dev, uint32_t offset, void *buf, size_t len)
+{
+	(void)dev;
+	static char text[PCI_DEVICES_MAX * 40 + 1];
+	size_t n = 0;
+	for (size_t i = 0; i < device_count; i++) {
+		const struct pci_device *d = &devices[i];
+		n += (size_t)ksnprintf(text + n, sizeof(text) - n, "%02x:%02x.%x %04x:%04x %02x %02x %02x %u\n",
+		                       d->bus, d->dev, d->fn, d->vendor, d->device, d->class, d->subclass,
+		                       d->prog_if, d->irq);
+	}
+	if (offset >= n) {
+		return 0;
+	}
+	if (len > n - offset) {
+		len = n - offset;
+	}
+	memcpy(buf, text + offset, len);
+	return (long)len;
+}
+
+static const struct char_device_ops pci_ops = { .pread = pci_read };
+static struct device pci_dev_node = { .name = "pci", .class = DEVICE_CHAR, .char_ops = &pci_ops };
+
+void pci_register_device(void)
+{
+	device_register(&pci_dev_node);
 }

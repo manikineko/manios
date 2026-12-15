@@ -20,10 +20,10 @@
 static const struct wifi_driver *hw_drv;
 
 static struct wifi_bss nets[WIFI_MAX_NETS] = {
-	{ "ManiOS-5G",   true,  94, 36 },
-	{ "Home-WiFi",   true,  81,  6 },
-	{ "Cafe-Guest",  false, 68,  1 },
-	{ "Office-Corp", true,  52, 11 },
+	{ "ManiOS-5G",   true,  94, 36, 3 },
+	{ "Home-WiFi",   true,  81,  6, 3 },
+	{ "Cafe-Guest",  false, 68,  1, 0 },
+	{ "Office-Corp", true,  52, 11, 3 },
 };
 static int net_count = 4;
 
@@ -40,6 +40,8 @@ static bool no_driver;
 void wifi_register_driver(const struct wifi_driver *drv)
 {
 	hw_drv = drv;
+	no_driver = false;
+	pci_note[0] = '\0';
 }
 
 static int find_net(const char *ssid)
@@ -132,7 +134,7 @@ static void do_disconnect(void)
 static long wifi_read(struct device *dev, uint32_t offset, void *buf, size_t len)
 {
 	(void)dev;
-	char text[512];
+	char text[1024];
 	int n = 0;
 	const char *drv = hw_drv ? hw_drv->name : (pci_note[0] ? pci_note : "virtual-wlan0");
 	n += ksnprintf(text + n, sizeof(text) - (size_t)n,
@@ -144,10 +146,15 @@ static long wifi_read(struct device *dev, uint32_t offset, void *buf, size_t len
 		               cur_ssid, cur_secure ? "WPA2-PSK" : "Open",
 		               (unsigned)cur_signal, (unsigned)cur_channel);
 	}
+	if (hw_drv && hw_drv->status && hw_drv->status()[0]) {
+		n += ksnprintf(text + n, sizeof(text) - (size_t)n, "note %s\n", hw_drv->status());
+	}
 	for (int i = 0; i < net_count && n < (int)sizeof(text) - 64; i++) {
+		static const char *const SEC[] = { "Open", "WEP", "WPA", "WPA2" };
+		const char *sec = nets[i].security ? SEC[nets[i].security & 3] : nets[i].secure ? "WPA2" : "Open";
 		n += ksnprintf(text + n, sizeof(text) - (size_t)n,
 		               "net %s %s %u %u\n",
-		               nets[i].ssid, nets[i].secure ? "WPA2" : "Open",
+		               nets[i].ssid, sec,
 		               (unsigned)nets[i].signal, (unsigned)nets[i].channel);
 	}
 	if (offset >= (uint32_t)n) {

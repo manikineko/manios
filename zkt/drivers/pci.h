@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define PCI_DEVICES_MAX 32
+#define PCI_DEVICES_MAX 64
 #define PCI_BAR_MEM_MASK 0xFFFFFFF0u
 
 struct pci_device {
@@ -29,5 +29,8 @@ void pci_enable(const struct pci_device *d);
  * 0 if it isn't one of that kind. */
 uint32_t pci_bar_io(const struct pci_device *d, int i);
 uint32_t pci_bar_mem(const struct pci_device *d, int i);
+
+/* Registers /dev/pci (the list of devices found by pci_init). */
+void pci_register_device(void);
 
 #endif

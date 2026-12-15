@@ -2,6 +2,7 @@
 #include "net.h"
 #include "tcp.h"
 #include "wifi.h"
+#include "iwi.h"
 #include "device.h"
 #include "cmdline.h"
 #include "cpu.h"
@@ -328,6 +329,7 @@ void net_init(void)
 	pcnet_probe();
 	e1000_probe();
 	rtl8139_probe();
+	iwi_probe();
 	virtio_net_probe();
 	tulip_probe();
 	for (struct netif *ifc = interfaces; ifc; ifc = ifc->next) {
