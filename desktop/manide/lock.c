@@ -40,7 +40,7 @@ struct wifi_info {
 	bool connected;
 	bool connecting; /* a join runs in the background */
 	int error;       /* why the last join failed (errno), 0: it did not */
-	char note[256];  /* what the driver says: its stage, or why not */
+	char note[320];  /* what the driver says: its stage, or why not */
 	char ssid[33];
 	char driver[32];
 	int signal;

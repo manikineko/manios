@@ -111,7 +111,9 @@ const struct pci_device *pci_find(uint16_t vendor, uint16_t device)
 void pci_enable(const struct pci_device *d)
 {
 	uint32_t command = pci_read32(d, 0x04) & 0xFFFF; /* not the status bits */
-	pci_write32(d, 0x04, command | 0x7);
+	/* I/O, memory, bus master on; the INTx-disable bit (10) off, or the
+	 * device's interrupts never reach the line */
+	pci_write32(d, 0x04, (command | 0x7) & ~0x400u);
 }
 
 uint32_t pci_bar_io(const struct pci_device *d, int i)

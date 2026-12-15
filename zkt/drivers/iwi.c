@@ -291,7 +291,7 @@ static struct {
 	/* joining */
 	int jstate;
 	bool authed, assoc_done, keyed, rsn;
-	uint16_t assoc_status;
+	uint16_t assoc_status, assoc_id;
 	struct cand cur;
 	struct wpa wpa;
 	uint16_t txseq;
@@ -305,7 +305,7 @@ static struct {
 		uint8_t data[ETH_FRAME_MAX + 8];
 	} rxq[RXQ_FRAMES];
 	unsigned rxq_head, rxq_tail;
-	unsigned n_dataframes, n_eapol, n_eapol_bad, n_dec_fail, n_tx;
+	unsigned n_dataframes, n_eapol, n_eapol_bad, n_eapol_tx, n_dec_fail, n_tx;
 } sc;
 
 /* --- registers ------------------------------------------------------ */
@@ -1230,21 +1230,24 @@ static void rx_data(const uint8_t *f, unsigned len)
 	unsigned plen = blen - LLC_LEN;
 	if (et == 0x888e) { /* EAPOL: the WPA2 handshake */
 		sc.n_eapol++;
-		if (!sc.rsn || sc.jstate < J_EAPOL) {
+		if (!sc.rsn || sc.jstate < J_ASSOCIATING) {
 			return;
 		}
 		static uint8_t reply[200];
 		size_t rl = 0;
+		bool was_keyed = sc.keyed;
 		unsigned ev = wpa_eapol(&sc.wpa, pl, plen, reply, &rl);
 		sc.n_eapol_bad += (ev & WPA_EV_BAD) != 0;
 		if (rl) {
-			/* message 4 and the group reply go out unencrypted: the key is not in use yet */
-			tx_data(sc.cur.bssid, 0x888e, reply, rl, false);
+			/* messages 2 and 4 go out in the clear (the key is not in
+			 * use yet); a later group-key reply is encrypted */
+			int trc = tx_data(sc.cur.bssid, 0x888e, reply, rl, was_keyed);
+			sc.n_eapol_tx += trc == 0;
 		}
 		if (ev & WPA_EV_PTK) {
 			sc.keyed = true;
 		}
-		if (sc.keyed && sc.wpa.have_gtk && sc.jstate == J_EAPOL) {
+		if (sc.keyed && sc.wpa.have_gtk && (sc.jstate == J_ASSOCIATING || sc.jstate == J_EAPOL)) {
 			sc.jstate = J_RUN;
 		}
 		return;
@@ -1260,6 +1263,10 @@ static void rx_notif(const uint8_t *n, unsigned len)
 {
 	const struct notif *nf = (const struct notif *)n;
 	const uint8_t *pl = n + sizeof(*nf);
+	unsigned avail = len - sizeof(*nf);
+	if (nf->len < avail) {
+		avail = nf->len;
+	}
 	sc.n_notif++;
 	sc.notif_seen |= 1u << (nf->type & 31);
 	switch (nf->type) {
@@ -1267,17 +1274,29 @@ static void rx_notif(const uint8_t *n, unsigned len)
 		sc.scan_done = true;
 		break;
 	case NOTIF_AUTHENTICATION:
-		sc.authed = pl[0] == AUTHENTICATED;
-		if (pl[0] != AUTHENTICATED && sc.jstate >= J_ASSOCIATING) {
+		/* 1..4 are steps on the way (frame sent, answer seen); 0 failed */
+		if (pl[0] == AUTHENTICATED) {
+			sc.authed = true;
+		} else if (pl[0] == 0 && sc.jstate >= J_ASSOCIATING) {
+			sc.authed = false;
 			sc.jstate = J_NONE;
 		}
 		break;
 	case NOTIF_ASSOCIATION:
+		/* the state, 11 bytes of padding, then the access point's
+		 * association response (FreeBSD's iwi; OpenBSD's struct has no
+		 * padding, which read two bytes of its address as "status") */
 		if (pl[0] == ASSOCIATED) {
-			sc.assoc_done = true;
-			if (len >= sizeof(*nf) + 29) {
-				sc.assoc_status = (uint16_t)(pl[27] | pl[28] << 8);
+			const uint8_t *fr = pl + 12;
+			if (avail >= 12 + 24 + 6 && (fr[0] == 0x10 || fr[0] == 0x30)) {
+				sc.assoc_status = (uint16_t)(fr[26] | fr[27] << 8);
+				sc.assoc_id = (uint16_t)((fr[28] | fr[29] << 8) & 0x3fff);
 			}
+			if (sc.jstate == J_ASSOCIATING && !sc.assoc_status) {
+				/* the first handshake message may be in this same batch */
+				sc.jstate = sc.rsn ? J_EAPOL : J_RUN;
+			}
+			sc.assoc_done = true;
 		} else if (pl[0] == 0 && sc.jstate >= J_EAPOL) { /* deassociated */
 			sc.jstate = J_NONE;
 			sc.keyed = false;
@@ -1288,7 +1307,6 @@ static void rx_notif(const uint8_t *n, unsigned len)
 	default:
 		break;
 	}
-	(void)len;
 }
 
 static void rx_poll(void)
@@ -1316,7 +1334,7 @@ static void rx_poll(void)
 				}
 			}
 		} else if (h->type == HDR_TYPE_NOTIF) {
-			rx_notif(buf + sizeof(*h), RX_BUF_BYTES - sizeof(*h));
+			rx_notif(buf + sizeof(*h), RX_BUF_BYTES - (unsigned)sizeof(*h));
 		}
 		sc.rx_cur = (sc.rx_cur + 1) % RX_RING_COUNT;
 	}
@@ -1498,11 +1516,12 @@ static int join_inner(const struct cand *c, const char *pass);
 
 static int join(const struct cand *c, const char *pass)
 {
-	sc.n_dataframes = sc.n_eapol = sc.n_eapol_bad = sc.n_dec_fail = 0;
+	sc.n_dataframes = sc.n_eapol = sc.n_eapol_bad = sc.n_eapol_tx = sc.n_dec_fail = 0;
 	int rc = join_inner(c, pass);
-	ksnprintf(sc.diag, sizeof(sc.diag), "join: authed=%d assoc=%d status=%u data=%u eapol=%u bad=%u keyed=%d decfail=%u",
-	          sc.authed, sc.assoc_done, sc.assoc_status, sc.n_dataframes, sc.n_eapol, sc.n_eapol_bad,
-	          sc.keyed, sc.n_dec_fail);
+	ksnprintf(sc.diag, sizeof(sc.diag),
+	          "join: authed=%d assoc=%d status=%u aid=%u data=%u eapol=%u in/%u out bad=%u keyed=%d decfail=%u",
+	          sc.authed, sc.assoc_done, sc.assoc_status, sc.assoc_id, sc.n_dataframes, sc.n_eapol,
+	          sc.n_eapol_tx, sc.n_eapol_bad, sc.keyed, sc.n_dec_fail);
 	kprintf("iwi: %s\n", sc.diag);
 	return rc;
 }
@@ -1514,7 +1533,7 @@ static int join_inner(const struct cand *c, const char *pass)
 	sc.rsn = c->sec >= 2;
 	sc.keyed = false;
 	sc.authed = sc.assoc_done = false;
-	sc.assoc_status = 0;
+	sc.assoc_status = sc.assoc_id = 0;
 	sc.rxq_head = sc.rxq_tail = 0;
 	if (sc.rsn) {
 		stage("deriving the key from the passphrase");
@@ -1589,7 +1608,9 @@ static int join_inner(const struct cand *c, const char *pass)
 		sc.jstate = J_RUN;
 		return 0;
 	}
-	sc.jstate = J_EAPOL;
+	if (sc.jstate == J_ASSOCIATING) {
+		sc.jstate = J_EAPOL;
+	}
 	stage("WPA2 handshake");
 	if (!wait_run(8000)) {
 		sc.jstate = J_NONE;
@@ -1716,11 +1737,16 @@ static void iwi_disconnect(void)
 
 static const char *iwi_status(void)
 {
-	static char both[256];
+	static char both[320];
 	ksnprintf(both, sizeof(both), "%s%s%s", sc.note, sc.note[0] && sc.diag[0] ? "; " : "", sc.diag);
 	if (sc.up || sc.n_irq) {
 		size_t n = strlen(both);
-		ksnprintf(both + n, sizeof(both) - n, "%sirqs=%u", both[0] ? "; " : "", sc.n_irq);
+		/* why interrupts may not come: the line's trigger mode (the
+		 * chipset's ELCR) and whether the card holds its pin now */
+		unsigned elcr = inb(0x4d0) | (unsigned)inb(0x4d1) << 8;
+		bool pin = (pci_read32(sc.pci, 0x04) >> 16) & 0x08;
+		ksnprintf(both + n, sizeof(both) - n, "%sirqs=%u (%d %s, pin %s)", both[0] ? "; " : "", sc.n_irq,
+		          sc.pci->irq, (elcr >> sc.pci->irq) & 1 ? "level" : "edge", pin ? "up" : "down");
 	}
 	return both;
 }
