@@ -1,7 +1,11 @@
 # ManiDE's session: the programs it starts, one a line, each in a pane
 # of its own, in this order. "workspace N" sends those after it to
 # workspace N. See docs/desktop/DESIGN.md.
-term fetch
-welcome
-term top
-term
+#
+# Empty since 1.0: the desktop starts with no windows, so it is ready at
+# once; F1 (the menu) or Alt+Enter (a terminal) opens them. Another
+# session: manide -s FILE, with lines such as
+#   term fetch
+#   welcome
+#   term top
+#   term

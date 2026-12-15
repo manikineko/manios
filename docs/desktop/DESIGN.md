@@ -198,7 +198,9 @@ focused window:
 one command a line, each started once the one before has its window (or
 has exited, or had three seconds), so the panes come in the file's
 order; `#` starts a comment, and `workspace N` sends the windows after it
-to workspace N. ManiOS's:
+to workspace N. Since 1.0 ManiOS's is empty -- the desktop starts with
+no windows, so it is ready at once; F1 and Alt+Enter open them. The
+earlier default, for `manide -s FILE`:
 
 ```
 term fetch

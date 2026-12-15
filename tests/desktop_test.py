@@ -13,6 +13,7 @@ Usage: tests/desktop_test.py [path-to-kernel-elf]
 """
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -299,7 +300,8 @@ class Desktop:
 class Scenario:
     """One ManiDE session; `pointer` tracks where ManiDE's pointer is (it
     starts at the centre and moves exactly as told). The session file
-    opens fetch, welcome, top and a terminal, in a 2x2 grid."""
+    (on the test's FAT disk: the default one is empty since 1.0) opens
+    fetch, welcome, top and a terminal, in a 2x2 grid."""
 
     def __init__(self, m, tmpdir):
         self.m = m
@@ -317,7 +319,7 @@ class Scenario:
         self.d.button(0)
 
     def start(self):
-        self.m.type_serial("manide\r")
+        self.m.type_serial("manide -s /n/ata0/SESSION\r")
         self.m.expect("800x600, serving /dev/wsys; Alt+Enter: terminal, F1: menu")
         for n, name in enumerate(["fetch", "Welcome", "top", "Terminal"], 1):
             self.m.expect(f'window {n} "{name}"')
@@ -577,7 +579,16 @@ def main():
             failures += 1
             return False
 
-    m = Machine(kernel)
+    # The session the scenario runs: the pre-1.0 default, on a FAT disk.
+    disk = os.path.join(tmpdir, "session.img")
+    with open(disk, "wb") as f:
+        f.truncate(4 << 20)
+    session = os.path.join(tmpdir, "SESSION")
+    with open(session, "w") as f:
+        f.write("term fetch\nwelcome\nterm top\nterm\n")
+    subprocess.run(["/usr/sbin/mkfs.fat", disk], check=True, capture_output=True)
+    subprocess.run(["mcopy", "-i", disk, session, "::SESSION"], check=True)
+    m = Machine(kernel, ["-drive", f"file={disk},format=raw,if=ide"])
     try:
         m.expect(SHELL_PROMPT)
         step("a screen below 640x480 is refused",
@@ -608,6 +619,18 @@ def main():
                  lambda: run_command(m, "keyboard", "echo back", ["\r\nback\r\n"], SHELL_PROMPT))
             step("ManiDE's namespace was its own: no /dev/wsys here",
                  lambda: run_command(m, "serial", "ls /dev", ["cons", "!wsys"], SHELL_PROMPT))
+            def empty_session():
+                start = len(m.output)
+                m.type_serial("manide\r")
+                m.expect("800x600, serving /dev/wsys")
+                sc.d.wait(lambda s: s.w == 800 and s.pixel(400, 8) != DESK
+                          and ink(s, 8, 2, 20, 18, FOCUS, tol=90, need=8), "the status bar")
+                time.sleep(3.5)  # longer than ManiDE waits for a session program
+                out = m.output[start:].decode(errors="replace")
+                check("started " not in out and "window 1 " not in out,
+                      f"programs started: {out[-400:]!r}")
+                sc.exit(("f1", "up", "ret"))
+            step("plain `manide`: the default session is empty, no windows open", empty_session)
             step("`desktop -n 640 480` starts ManiDE without a session; the menu exits",
                  lambda: (m.type_serial("desktop -n 640 480\r"),
                           m.expect("640x480, serving /dev/wsys"),
