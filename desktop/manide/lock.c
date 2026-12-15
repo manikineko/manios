@@ -1182,11 +1182,24 @@ static void draw_wrapped(struct gfx_canvas *c, int x, int y, int w, int bottom, 
 
 static void draw_tab_network(struct gfx_canvas *c, struct gfx_rect r)
 {
-	/* Wired Ethernet summary from /dev/net */
-	char netbuf[256], wired[64] = "Ethernet: not connected";
+	/* Wired Ethernet summary from /dev/net; Wi-Fi's own address too */
+	char netbuf[512], wired[64] = "Ethernet: not connected", wifi_ip[24] = "";
 	if (slurp_small("/dev/net", netbuf, sizeof(netbuf)) > 0) {
 		for (char *line = strtok(netbuf, "\r\n"); line; line = strtok(NULL, "\r\n")) {
-			if (strncmp(line, "lo ", 3) != 0) {
+			if (!strncmp(line, "wlan", 4)) {
+				const char *sp = strchr(line, ' ');
+				if (sp && strncmp(sp + 1, "0.0.0.0", 7)) {
+					size_t m = strcspn(sp + 1, "/ ");
+					if (m >= sizeof(wifi_ip)) m = sizeof(wifi_ip) - 1;
+					memcpy(wifi_ip, sp + 1, m);
+					wifi_ip[m] = '\0';
+				}
+				continue;
+			}
+			/* a port without a cable (no address) is not connected */
+			const char *sp0 = strchr(line, ' ');
+			if (strncmp(line, "lo ", 3) != 0 && sp0 && strncmp(sp0 + 1, "0.0.0.0", 7)
+			    && !strcmp(wired, "Ethernet: not connected")) {
 				char iface[16] = "", ip[24] = "";
 				char *sp = strchr(line, ' ');
 				if (sp) {
@@ -1200,7 +1213,6 @@ static void draw_tab_network(struct gfx_canvas *c, struct gfx_rect r)
 					memcpy(ip, sp + 1, m);
 					ip[m] = '\0';
 					snprintf(wired, sizeof(wired), "Ethernet: %s (%s)", iface, ip);
-					break;
 				}
 			}
 		}
@@ -1210,11 +1222,12 @@ static void draw_tab_network(struct gfx_canvas *c, struct gfx_rect r)
 	/* Wi-Fi status from /dev/wifi */
 	struct wifi_info w;
 	read_wifi_info(&w);
-	char wstat[80];
+	char wstat[112];
 	if (!w.available) {
 		strlcpy(wstat, "Wi-Fi: /dev/wifi unavailable", sizeof(wstat));
 	} else if (w.connected) {
-		snprintf(wstat, sizeof(wstat), "Wi-Fi: Connected to %s (%d%%)", w.ssid, w.signal);
+		snprintf(wstat, sizeof(wstat), "Wi-Fi: Connected to %s (%d%%)%s%s", w.ssid, w.signal,
+		         wifi_ip[0] ? ", " : "", wifi_ip);
 	} else if (w.connecting) {
 		snprintf(wstat, sizeof(wstat), "Wi-Fi: Connecting to %s...", w.ssid);
 	} else {

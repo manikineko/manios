@@ -51,6 +51,8 @@ const struct menu_item MENU[] = {
 };
 const int MENU_COUNT = sizeof(MENU) / sizeof(MENU[0]);
 
+static int consctl_fd = -1; /* /dev/consctl, holding the kernel console off the screen */
+
 /* Progress goes to the console (and the serial line, which tests read). */
 void say(const char *fmt, ...)
 {
@@ -504,6 +506,14 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	D.quiet = D.screen.vesa;
+	if (D.screen.vesa) {
+		/* the kernel's messages would be drawn over the desktop: they go
+		 * to COM1 only while this stays open (closed at exit, or by a crash) */
+		consctl_fd = open("/dev/consctl", OWRITE);
+		if (consctl_fd >= 0) {
+			write(consctl_fd, "screenoff", 9);
+		}
+	}
 	D.width = D.screen.width;
 	D.height = D.screen.height;
 	D.back = gfx_canvas_new(D.width, D.height);
@@ -554,6 +564,11 @@ int main(int argc, char **argv)
 	}
 	gfx_screen_close(&D.screen);
 	D.quiet = false;
+	if (consctl_fd >= 0) {
+		write(consctl_fd, "screenon", 8);
+		close(consctl_fd);
+		consctl_fd = -1;
+	}
 	gfx_canvas_free(D.wallpaper);
 	close(D.kbd);
 	if (D.mouse >= 0) {

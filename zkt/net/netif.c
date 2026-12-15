@@ -289,7 +289,7 @@ void net_start_dhcp(uint32_t wait_ms)
 static long net_read(struct device *dev, uint32_t offset, void *buf, size_t len)
 {
 	(void)dev;
-	char text[256], a[16], g[16];
+	char text[640], a[16], g[16];
 	int n = 0;
 	for (struct netif *ifc = interfaces; ifc && n < (int)sizeof(text) - 80; ifc = ifc->next) {
 		int prefix = 0;

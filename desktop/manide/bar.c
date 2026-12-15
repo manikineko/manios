@@ -97,7 +97,8 @@ static void format_uptime(char *buf, size_t size, unsigned long ms)
 	}
 }
 
-/* The first interface other than loopback: "NAME ADDRESS". */
+/* The first interface other than loopback that has an address: "NAME
+ * ADDRESS" (an Ethernet port without a cable has none: Wi-Fi's is shown). */
 static void network(char *buf, size_t size)
 {
 	char text[512];
@@ -106,7 +107,7 @@ static void network(char *buf, size_t size)
 		for (char *line = strtok(text, "\n"); line; line = strtok(NULL, "\n")) {
 			char name[16], addr[24];
 			word(word(line, name, sizeof(name)), addr, sizeof(addr));
-			if (name[0] && addr[0] && strcmp(name, "lo")) {
+			if (name[0] && addr[0] && strcmp(name, "lo") && strncmp(addr, "0.0.0.0", 7)) {
 				char *slash = strchr(addr, '/');
 				if (slash) {
 					*slash = '\0';

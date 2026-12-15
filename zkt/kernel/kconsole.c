@@ -17,6 +17,11 @@ static const char HEX_DIGITS[] = "0123456789abcdef";
 
 static struct mutex output_lock = MUTEX_INIT;
 static volatile bool quiet;   /* the screen is left out */
+/* A desktop on the firmware's framebuffer (ManiDE, gfx=real) owns the
+ * screen: "screenoff" on /dev/consctl keeps kernel messages off it (they
+ * still go to COM1) until "screenon" or until that process closes it. */
+static volatile bool screen_off;
+static uint32_t screen_owner;
 static bool use_lfb;
 
 static uint8_t input_storage[256];
@@ -57,14 +62,14 @@ void kconsole_write_n(const char *s, size_t len)
 	if (serial_buffered() && thread_current() && cpu_interrupts_enabled()) {
 		mutex_lock(&output_lock);
 		serial_write_buffered(s, len);
-		if (!quiet) {
+		if (!quiet && !screen_off) {
 			screen_write(s, len);
 		}
 		mutex_unlock(&output_lock);
 	} else {
 		uint32_t flags = cpu_irq_save();
 		serial_write_polled(s, len);
-		if (!quiet) {
+		if (!quiet && !screen_off) {
 			screen_write(s, len);
 		}
 		cpu_irq_restore(flags);
@@ -74,6 +79,9 @@ void kconsole_write_n(const char *s, size_t len)
 void kconsole_set_quiet(bool q)
 {
 	quiet = q;
+	if (!q) {
+		screen_off = false; /* a panic is always shown */
+	}
 }
 
 void kconsole_progress(const char *s)
@@ -322,7 +330,8 @@ static const struct char_device_ops cons_ops = { .read = cons_read, .write = con
 	                                              .poll = cons_poll };
 static struct device cons_device = { .name = "cons", .class = DEVICE_CHAR, .char_ops = &cons_ops };
 
-/* /dev/consctl: "rawon", "rawoff"; "fg PID..." and "fg" (0.31). */
+/* /dev/consctl: "rawon", "rawoff"; "fg PID..." and "fg" (0.31);
+ * "screenoff", "screenon" (1.0). */
 static long consctl_write(struct device *dev, const void *buf, size_t len)
 {
 	(void)dev;
@@ -333,6 +342,13 @@ static long consctl_write(struct device *dev, const void *buf, size_t len)
 		raw_owner = me ? process_pid(me) : 0;
 	} else if (len >= 6 && !memcmp(s, "rawoff", 6)) {
 		raw_mode = false;
+	} else if (len >= 9 && !memcmp(s, "screenoff", 9)) {
+		screen_owner = me ? process_pid(me) : 0;
+		screen_off = true;
+		return (long)len;
+	} else if (len >= 8 && !memcmp(s, "screenon", 8)) {
+		screen_off = false;
+		return (long)len;
 	} else if (len >= 2 && !memcmp(s, "fg", 2) && (len == 2 || s[2] == ' ' || s[2] == '\n')) {
 		uint32_t pids[FG_MAX] = { 0 };
 		int n = 0;
@@ -396,6 +412,9 @@ static void consctl_close(struct device *dev)
 	struct process *me = process_current();
 	if (!me || process_pid(me) == raw_owner) {
 		raw_mode = false;
+	}
+	if (!me || process_pid(me) == screen_owner) {
+		screen_off = false;
 	}
 }
 
