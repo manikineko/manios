@@ -287,7 +287,8 @@ static void wifi_read(struct wstate *w)
  * when asking, only taken from --wifi. */
 static int wifi_real(const struct wstate *w)
 {
-	return w->driver[0] && strncmp(w->driver, "virtual", 7) && !strstr(w->driver, "no driver");
+	return w->driver[0] && strncmp(w->driver, "virtual", 7) && strncmp(w->driver, "none", 4)
+	       && !strstr(w->driver, "no driver");
 }
 
 static int wifi_write(const char *cmd)

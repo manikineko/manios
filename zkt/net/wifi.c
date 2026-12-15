@@ -14,9 +14,13 @@
  * refused with EBUSY.
  *
  * If a real 802.11 PCI/USB driver calls wifi_register_driver(), /dev/wifi
- * delegates to it; otherwise it exposes a virtual wlan0 bridge so userspace
- * tools and ManiDE Settings can scan, connect, and test Wi-Fi flows in QEMU. */
+ * delegates to it. In a virtual machine without one it exposes a virtual
+ * wlan0 with pretend networks, so userspace tools and ManiDE Settings can
+ * scan, connect, and test Wi-Fi flows in QEMU. On real hardware without
+ * a driver it says so ("no driver" for a controller it cannot drive,
+ * "none" for no controller at all) and lists nothing. */
 #include "wifi.h"
+#include "cpuinfo.h"
 #include "device.h"
 #include "kerrno.h"
 #include "kprintf.h"
@@ -348,6 +352,24 @@ static struct device wifi_device = {
 	.char_ops = &wifi_ops,
 };
 
+/* A virtual machine: the CPU says so, or a PCI device only virtual
+ * machines have (QEMU/Bochs display, virtio, VirtualBox, VMware, Hyper-V). */
+static bool in_vm(void)
+{
+	static const uint16_t VM_VENDORS[] = { 0x1234, 0x1af4, 0x1b36, 0x80ee, 0x15ad, 0x1414 };
+	if (cpu_hypervisor()) {
+		return true;
+	}
+	for (const struct pci_device *d = pci_next(0); d; d = pci_next(d)) {
+		for (unsigned i = 0; i < sizeof(VM_VENDORS) / sizeof(VM_VENDORS[0]); i++) {
+			if (d->vendor == VM_VENDORS[i]) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 void wifi_init(void)
 {
 	/* Report any real PCI wireless controller (class 0x02, subclass 0x80). */
@@ -362,6 +384,12 @@ void wifi_init(void)
 			        (unsigned)d->bus, (unsigned)d->dev, (unsigned)d->fn);
 			break;
 		}
+	}
+	if (!no_driver && !in_vm()) {
+		/* real hardware and no wireless controller: no pretend networks */
+		strlcpy(pci_note, "none (no Wi-Fi adapter)", sizeof(pci_note));
+		no_driver = true;
+		net_count = 0;
 	}
 	device_register(&wifi_device);
 }

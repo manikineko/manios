@@ -74,6 +74,20 @@ void cpu_describe(char *buf, size_t size)
 	ksnprintf(buf, size, "%s family %lu model %lu", vendor, family, model);
 }
 
+bool cpu_hypervisor(void)
+{
+	uint32_t r[4] = { 0, 0, 0, 0 };
+	if (!eflags_bit_settable(EFLAGS_ID)) {
+		return false;
+	}
+	cpuid(0, r);
+	if (r[0] < 1) {
+		return false;
+	}
+	cpuid(1, r);
+	return (r[2] >> 31) & 1;
+}
+
 /* The time-stamp counter's low half, where the CPU has one (Pentium
  * on: CPUID leaf 1, EDX bit 4), else 0. For mixing into /dev/random
  * (random.c), not for timing. */

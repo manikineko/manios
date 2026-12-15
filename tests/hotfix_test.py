@@ -2,7 +2,8 @@
 """Real-hardware fixes (1.0.0 hot fix): a machine whose clock is wrong still
 boots and its date can be set from ManiOS (`date -s`); the master volume
 (/dev/volume) goes up, down, mutes; the volume keys reach ManiDE; and with
-no wireless driver there are no pretend networks."""
+no wireless driver, or on real hardware with no wireless controller,
+there are no pretend networks (those are for virtual machines)."""
 import os
 import sys
 import time
@@ -58,6 +59,20 @@ def main():
         print("PASS: a join runs in the background; commands wait for it", flush=True)
         run_command(m, "serial", "sleep 3; cat /dev/wifi", ["state connected", "ssid Office Corp"])
         print("PASS: a network name with a space is listed and joined", flush=True)
+    except (TestFailure, OSError) as e:
+        print(f"FAIL: {e}", flush=True)
+        return 1
+    finally:
+        m.close()
+    # Real hardware with no wireless controller (no hypervisor bit, no
+    # device only virtual machines have): no pretend networks either.
+    m = Machine(kernel, ["-cpu", "qemu32,-hypervisor", "-vga", "cirrus"], memory=32)
+    try:
+        m.expect(SHELL_PROMPT, timeout=90)
+        run_command(m, "serial", "cat /dev/wifi", ["driver none (no Wi-Fi adapter)", "!net "])
+        run_command(m, "serial", "echo 'connect Home-WiFi secret123' > /dev/wifi; cat /dev/wifi",
+                    ["state disconnected", "!state connect"])
+        print("PASS: a real machine without a Wi-Fi adapter says so and lists no networks", flush=True)
     except (TestFailure, OSError) as e:
         print(f"FAIL: {e}", flush=True)
         return 1

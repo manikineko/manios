@@ -540,7 +540,8 @@ int main(int argc, char **argv)
 	/* Wi-Fi: only with a real adapter (QEMU's virtual one is left out) */
 	struct wstate w;
 	wifi_read(&w);
-	app.wifi = w.driver[0] && (virt || strncmp(w.driver, "virtual", 7)) && !strstr(w.driver, "no driver");
+	app.wifi = w.driver[0] && (virt || strncmp(w.driver, "virtual", 7)) && strncmp(w.driver, "none", 4)
+	           && !strstr(w.driver, "no driver");
 	/* two equal columns with Wi-Fi, else the disk and profile lists alone */
 	struct ui_widget *top = app.wifi ? ui_grid(root, 2, 12) : ui_hbox(root, 12);
 	struct ui_widget *left = ui_vbox(top, 4);

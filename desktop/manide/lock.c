@@ -1281,6 +1281,8 @@ static void draw_tab_network(struct gfx_canvas *c, struct gfx_rect r)
 		         wifi_ip[0] ? ", " : "", wifi_ip);
 	} else if (w.connecting) {
 		snprintf(wstat, sizeof(wstat), "Wi-Fi: Connecting to %s...", w.ssid);
+	} else if (!strncmp(w.driver, "none", 4)) {
+		strlcpy(wstat, "Wi-Fi: no Wi-Fi adapter in this machine", sizeof(wstat));
 	} else {
 		snprintf(wstat, sizeof(wstat), "Wi-Fi: Disconnected (%s)", w.driver);
 	}
