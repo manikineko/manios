@@ -9,8 +9,10 @@ FreeDOS packages, manidos, manide) and those of separate repositories of
 programs, such as manios-apps. A recipe file's "root" (relative to the
 file) is where its native packages' files are, and its "source" the URL
 of its source code ("{version}" is replaced), or a path under the
-repository with "source_file" (relative to the file) published there; a
-recipe file's or a recipe's own "version" wins over ManiOS's VERSION.
+repository with "source_file" (relative to the file) published there, or
+false when its source is not published (the index then has no source
+line and the page says so); a recipe file's or a recipe's own "version"
+wins over ManiOS's VERSION.
 
 For each recipe in repo/packages.json this takes the named files from an
 unmodified upstream package zip (found in --downloads), checks every path
@@ -108,6 +110,10 @@ def build_native(recipe, out, version, root=None, source=None):
     data = tar_of(files)
     tar_name = f"pkgs/{name}-{version}.tar"
     (out / tar_name).write_bytes(data)
+    if source is False:
+        url = None
+    else:
+        url = (source or "https://github.com/manikineko/manios/tree/v{version}").format(version=version)
     return {
         "name": name,
         "version": version,
@@ -124,8 +130,8 @@ def build_native(recipe, out, version, root=None, source=None):
         "env": [],
         "requires": recipe.get("requires", []),
         "minos": recipe.get("minos", ""),
-        "source": (source or "https://github.com/manikineko/manios/tree/v{version}").format(version=version),
-        "origin": (source or "https://github.com/manikineko/manios/tree/v{version}").format(version=version),
+        "source": url,
+        "origin": url,
         "files": sorted(files, key=str.upper),
     }
 
@@ -221,7 +227,8 @@ def index_text(pkgs, groups):
             lines.append(f"requires {' '.join(p['requires'])}")
         if p["minos"]:
             lines.append(f"minos {p['minos']}")
-        lines.append(f"source {p['source']}")
+        if p["source"]:
+            lines.append(f"source {p['source']}")
         lines.append("end")
     return "\n".join(lines) + "\n"
 
@@ -241,7 +248,9 @@ def page(pkgs, public_key, version, groups):
             f'<small>{e(p["status"])}</small></td>'
             f'<td class="evidence">{e(p["license"])}</td>'
             f'<td class="evidence"><a href="{e(p["file"])}">package</a> '
-            f'({p["size"] // 1024} KiB)<br><a href="{e(p["source"])}">source</a></td></tr>')
+            f'({p["size"] // 1024} KiB)<br>'
+            + (f'<a href="{e(p["source"])}">source</a>' if p["source"] else "no public source")
+            + "</td></tr>")
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -332,8 +341,8 @@ def write_cd(cd, out, pkgs):
     shutil.copyfile(out / "index.sig", cd / "INDEX.SIG")
     for p in pkgs:
         shutil.copyfile(out / p["file"], cd / "PKGS" / f"{p['name'].upper()}.TAR")
-        src = out / p["source"]
-        if src.is_file():
+        src = out / p["source"] if p["source"] else None
+        if src and src.is_file():
             ext = "TGZ" if src.name.endswith(".tar.gz") else "ZIP"
             shutil.copyfile(src, cd / "SRC" / f"{p['name'].upper()}.{ext}")
     (cd / "README.TXT").write_text(
