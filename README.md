@@ -242,6 +242,8 @@ build/        build output (git-ignored); dist/: release files (git-ignored)
 
 Root password and `sudo`, the **Software** and **Install ManiOS** apps, `osupdate` (OTA), and
 `shutdown`: see [`docs/releases/1.0.0-preview.md`](docs/releases/1.0.0-preview.md).
+1.0.1 adds Wi-Fi (Intel 2200BG/2915ABG) and an installer that finishes the
+system during the install: see [`docs/releases/1.0.1.md`](docs/releases/1.0.1.md).
 
 ## Read next
 
