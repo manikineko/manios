@@ -276,6 +276,7 @@ static struct {
 	volatile uint32_t pending; /* interrupt bits seen, not yet handled */
 	bool radio;
 	bool scan_done, scanning;
+	volatile bool busy; /* a scan, join or start-up owns the card: the network thread skips it */
 	struct wifi_bss *out;
 	int nout, max;
 	char note[64];
@@ -372,7 +373,7 @@ static void iwi_irq(void)
 	}
 	csr_w(CSR_INTR, r);
 	sc.pending |= r;
-	if ((r & INTR_RX_DONE) && sc.jstate == J_RUN) {
+	if ((r & (INTR_RX_DONE | INTR_FATAL_ERROR)) && sc.ifc_registered) {
 		netif_notify();
 	}
 }
@@ -846,33 +847,41 @@ static int bring_up(void)
 	const uint8_t *ucode = boot + bootsz;
 	const uint8_t *fwmain = ucode + ucodesz;
 
-	/* The rings, whose addresses the adapter is told after its microcode runs. */
-	sc.cmd = kpage_alloc(&sc.cmd_phys); /* 16 x 128 B: half a page */
-	/* Nothing is sent yet, so the four transmit rings share one block. */
-	sc.tx[0] = kpage_alloc(&sc.tx_phys[0]); /* TX_RING_COUNT descriptors of 128 B: one page */
-	for (int ac = 1; ac < 4; ac++) {
-		sc.tx[ac] = sc.tx[0];
-		sc.tx_phys[ac] = sc.tx_phys[0];
+	/* The rings, whose addresses the adapter is told after its microcode runs.
+	 * Allocated once: a restart after a crash reuses them. */
+	if (!sc.cmd) {
+		sc.cmd = kpage_alloc(&sc.cmd_phys); /* 16 x 128 B: half a page */
+		/* Nothing is sent yet, so the four transmit rings share one block. */
+		sc.tx[0] = kpage_alloc(&sc.tx_phys[0]); /* TX_RING_COUNT descriptors of 128 B: one page */
+		for (int ac = 1; ac < 4; ac++) {
+			sc.tx[ac] = sc.tx[0];
+			sc.tx_phys[ac] = sc.tx_phys[0];
+		}
+		int rx_got = 0;
+		for (int i = 0; i < RX_RING_COUNT / 2; i++) {
+			sc.rx_page[i] = kpage_alloc(&sc.rx_page_phys[i]);
+			rx_got += sc.rx_page[i] != 0;
+		}
+		int tx_got = 0;
+		for (int i = 0; i < TX_RING_COUNT / 2; i++) {
+			sc.tx_page[i] = kpage_alloc(&sc.tx_page_phys[i]);
+			tx_got += sc.tx_page[i] != 0;
+		}
+		if (!sc.cmd || !sc.tx[0] || rx_got != RX_RING_COUNT / 2 || tx_got != TX_RING_COUNT / 2) {
+			ksnprintf(sc.diag, sizeof(sc.diag), "alloc: cmd=%d tx=%d rx pages=%d of %d", sc.cmd != 0,
+			          sc.tx[0] != 0, rx_got, RX_RING_COUNT / 2);
+			kfree(file);
+			set_note("no memory for the rings");
+			return -ENOMEM;
+		}
+
 	}
-	int rx_got = 0;
-	for (int i = 0; i < RX_RING_COUNT / 2; i++) {
-		sc.rx_page[i] = kpage_alloc(&sc.rx_page_phys[i]);
-		rx_got += sc.rx_page[i] != 0;
-	}
-	int tx_got = 0;
-	for (int i = 0; i < TX_RING_COUNT / 2; i++) {
-		sc.tx_page[i] = kpage_alloc(&sc.tx_page_phys[i]);
-		tx_got += sc.tx_page[i] != 0;
-	}
-	if (!sc.cmd || !sc.tx[0] || rx_got != RX_RING_COUNT / 2 || tx_got != TX_RING_COUNT / 2) {
-		ksnprintf(sc.diag, sizeof(sc.diag), "alloc: cmd=%d tx=%d rx pages=%d of %d", sc.cmd != 0,
-		          sc.tx[0] != 0, rx_got, RX_RING_COUNT / 2);
-		kfree(file);
-		set_note("no memory for the rings");
-		return -ENOMEM;
-	}
-	sc.cmd_cur = sc.rx_cur = 0;
+	sc.cmd_cur = sc.rx_cur = sc.tx_cur = 0;
 	sc.cmd_inflight = false;
+	sc.jstate = J_NONE;
+	sc.keyed = false;
+	sc.rxq_head = sc.rxq_tail = 0;
+	sc.pending = 0;
 
 	if ((rc = load_firmware(boot, bootsz)) != 0 || (rc = load_ucode(ucode, ucodesz)) != 0) {
 		kfree(file);
@@ -904,26 +913,60 @@ static int bring_up(void)
 	return 0;
 }
 
+static int iwi_transmit(struct netif *ifc, const uint8_t *frame, size_t len);
+static void iwi_poll(struct netif *ifc);
+
+/* The card's firmware stopped (its fatal-error flag): drop the connection;
+ * the next scan or connect starts the adapter again. */
+static void note_crash(void)
+{
+	sc.up = false;
+	sc.jstate = J_NONE;
+	sc.keyed = false;
+	sc.ifc.ip = sc.ifc.gateway = sc.ifc.netmask = 0;
+	csr_w(CSR_INTR_MASK, 0);
+	set_note("the adapter's firmware stopped; it restarts at the next scan");
+	kprintf("iwi: the firmware reported a fatal error\n");
+}
+
 static int ensure_up(void)
 {
+	mutex_lock(&lock);
+	if (sc.up && (sc.pending & INTR_FATAL_ERROR)) {
+		note_crash();
+	}
 	if (sc.up) {
+		mutex_unlock(&lock);
 		return 0;
 	}
 	if (sc.failed) {
+		mutex_unlock(&lock);
 		return -EIO;
 	}
 	kprintf("iwi: bringing up the adapter (%02x:%02x.%u)\n", sc.pci->bus, sc.pci->dev, sc.pci->fn);
+	sc.busy = true;
 	int rc = bring_up();
+	sc.busy = false;
 	if (rc != 0) {
 		sc.failed = true;
 		kprintf("iwi: %s\n", sc.note);
 		csr_w(CSR_INTR_MASK, 0);
+		mutex_unlock(&lock);
 		return rc;
 	}
 	sc.up = true;
 	set_note(sc.radio ? "" : "radio is off (the wireless switch?)");
 	kprintf("iwi: up, %02x:%02x:%02x:%02x:%02x:%02x%s\n", sc.mac[0], sc.mac[1], sc.mac[2], sc.mac[3],
 	        sc.mac[4], sc.mac[5], sc.radio ? "" : ", radio off");
+	if (!sc.ifc_registered) { /* the network thread reads the card's ring whenever it signals */
+		memcpy(sc.ifc.name, "wlan0", 6);
+		memcpy(sc.ifc.mac, sc.mac, 6);
+		sc.ifc.transmit = iwi_transmit;
+		sc.ifc.poll = iwi_poll;
+		netif_register(&sc.ifc);
+		sc.ifc_registered = true;
+	}
+	mutex_unlock(&lock);
 	return 0;
 }
 
@@ -1260,11 +1303,16 @@ static void iwi_poll(struct netif *ifc)
 {
 	(void)ifc;
 	static uint8_t frame[ETH_FRAME_MAX + 8];
-	if (!sc.up) {
+	if (!sc.up || sc.busy) {
 		return;
 	}
 	mutex_lock(&lock);
 	service_pending();
+	if (sc.pending & INTR_FATAL_ERROR) {
+		note_crash();
+		mutex_unlock(&lock);
+		return;
+	}
 	rx_poll();
 	mutex_unlock(&lock);
 	for (;;) {
@@ -1293,6 +1341,7 @@ static int iwi_scan(struct wifi_bss *out, int max_nets)
 		return 0;
 	}
 	mutex_lock(&lock);
+	sc.busy = true;
 	if (sc.jstate != J_NONE) { /* joined: keep what the last scan found, and the connection */
 		int n = 0;
 		for (int i = 0; i < WIFI_MAX_NETS && i < max_nets && sc.cand[i].ssid[0]; i++, n++) {
@@ -1303,7 +1352,8 @@ static int iwi_scan(struct wifi_bss *out, int max_nets)
 			out[i].signal = (uint8_t)(pct < 1 ? 1 : pct > 100 ? 100 : pct);
 			out[i].channel = sc.cand[i].chan;
 		}
-		mutex_unlock(&lock);
+		sc.busy = false;
+	mutex_unlock(&lock);
 		return n;
 	}
 	sc.out = out;
@@ -1323,16 +1373,15 @@ static int iwi_scan(struct wifi_bss *out, int max_nets)
 		s.channels[ch] = (uint8_t)ch;
 	}
 	if (send_cmd(CMD_SCAN, &s, sizeof(s), false) != 0) {
-		mutex_unlock(&lock);
+		sc.busy = false;
+	mutex_unlock(&lock);
 		return 0;
 	}
 	for (int t = 0; t < 6000 && !sc.scan_done; t++) {
 		service_pending();
 		rx_poll();
 		if (sc.pending & INTR_FATAL_ERROR) {
-			set_note("the adapter reported a fatal error");
-			sc.up = false;
-			sc.failed = true;
+			note_crash();
 			break;
 		}
 		timer_sleep_ms(1);
@@ -1349,6 +1398,7 @@ static int iwi_scan(struct wifi_bss *out, int max_nets)
 		set_note("");
 	}
 	int n = sc.nout;
+	sc.busy = false;
 	mutex_unlock(&lock);
 	return n;
 }
@@ -1486,6 +1536,7 @@ static int iwi_connect(const char *ssid, const char *pass)
 		return -ENETUNREACH;
 	}
 	mutex_lock(&lock);
+	sc.busy = true;
 	int idx = -1;
 	for (int i = 0; i < WIFI_MAX_NETS; i++) {
 		if (sc.cand[i].ssid[0] && !strcmp(sc.cand[i].ssid, ssid)) {
@@ -1517,17 +1568,11 @@ static int iwi_connect(const char *ssid, const char *pass)
 	}
 	if (rc == 0) {
 		set_note("connected");
-		if (!sc.ifc_registered) {
-			memcpy(sc.ifc.name, "wlan0", 6);
-			memcpy(sc.ifc.mac, sc.mac, 6);
-			sc.ifc.transmit = iwi_transmit;
-			sc.ifc.poll = iwi_poll;
-			netif_register(&sc.ifc);
-			sc.ifc_registered = true;
-		}
 		sc.ifc.ip = sc.ifc.gateway = sc.ifc.netmask = 0;
 	}
+	sc.busy = false;
 	mutex_unlock(&lock);
+	netif_notify(); /* whatever arrived while this thread had the card */
 	if (rc == 0) {
 		dhcp_start(&sc.ifc);
 		for (int t = 0; t < 200 && !dhcp_leased(); t++) { /* up to 10 s */
