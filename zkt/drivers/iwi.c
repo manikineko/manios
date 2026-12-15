@@ -46,6 +46,7 @@
 #include "net.h"
 #include "pci.h"
 #include "random.h"
+#include "sched.h"
 #include "timer.h"
 #include "vfs.h"
 #include "wifi.h"
@@ -277,6 +278,8 @@ static struct {
 	bool radio;
 	bool scan_done, scanning;
 	volatile bool busy; /* a scan, join or start-up owns the card: the network thread skips it */
+	volatile unsigned n_irq; /* interrupts that were the card's */
+	bool service_started;
 	struct wifi_bss *out;
 	int nout, max;
 	char note[64];
@@ -373,6 +376,7 @@ static void iwi_irq(void)
 	}
 	csr_w(CSR_INTR, r);
 	sc.pending |= r;
+	sc.n_irq++;
 	if ((r & (INTR_RX_DONE | INTR_FATAL_ERROR)) && sc.ifc_registered) {
 		netif_notify();
 	}
@@ -915,6 +919,7 @@ static int bring_up(void)
 
 static int iwi_transmit(struct netif *ifc, const uint8_t *frame, size_t len);
 static void iwi_poll(struct netif *ifc);
+static void iwi_service(void *unused);
 
 /* The card's firmware stopped (its fatal-error flag): drop the connection;
  * the next scan or connect starts the adapter again. */
@@ -926,12 +931,16 @@ static void note_crash(void)
 	sc.ifc.ip = sc.ifc.gateway = sc.ifc.netmask = 0;
 	csr_w(CSR_INTR_MASK, 0);
 	set_note("the adapter's firmware stopped; it restarts at the next scan");
-	kprintf("iwi: the firmware reported a fatal error\n");
+	kprintf("iwi: the firmware reported a fatal error (up %lu s, %u interrupts)\n",
+	        (unsigned long)(timer_uptime_ms() / 1000), sc.n_irq);
 }
 
 static int ensure_up(void)
 {
 	mutex_lock(&lock);
+	if (sc.up) {
+		service_pending(); /* reads the card's flags: a crash may not have raised an interrupt */
+	}
 	if (sc.up && (sc.pending & INTR_FATAL_ERROR)) {
 		note_crash();
 	}
@@ -965,6 +974,9 @@ static int ensure_up(void)
 		sc.ifc.poll = iwi_poll;
 		netif_register(&sc.ifc);
 		sc.ifc_registered = true;
+	}
+	if (!sc.service_started) {
+		sc.service_started = thread_create("iwi", iwi_service, 0) != 0;
 	}
 	mutex_unlock(&lock);
 	return 0;
@@ -1329,6 +1341,35 @@ static void iwi_poll(struct netif *ifc)
 	}
 }
 
+/* Services the card every few milliseconds, interrupts or not: the
+ * receive ring must be emptied while nobody is scanning or joining, or the
+ * firmware's notices fill it and the firmware stops (seen on the HP). */
+static void iwi_service(void *unused)
+{
+	(void)unused;
+	for (;;) {
+		timer_sleep_ms(sc.jstate == J_RUN ? 5 : 20);
+		if (!sc.up || sc.busy) {
+			continue;
+		}
+		mutex_lock(&lock);
+		bool have = false;
+		if (sc.up && !sc.busy) {
+			service_pending();
+			if (sc.pending & INTR_FATAL_ERROR) {
+				note_crash();
+			} else {
+				rx_poll();
+				have = sc.rxq_tail != sc.rxq_head;
+			}
+		}
+		mutex_unlock(&lock);
+		if (have) {
+			netif_notify();
+		}
+	}
+}
+
 /* --- scanning ----------------------------------------------------------------- */
 
 static int iwi_scan(struct wifi_bss *out, int max_nets)
@@ -1610,8 +1651,12 @@ static void iwi_disconnect(void)
 
 static const char *iwi_status(void)
 {
-	static char both[200];
+	static char both[220];
 	ksnprintf(both, sizeof(both), "%s%s%s", sc.note, sc.note[0] && sc.diag[0] ? "; " : "", sc.diag);
+	if (sc.up || sc.n_irq) {
+		size_t n = strlen(both);
+		ksnprintf(both + n, sizeof(both) - n, "%sirqs=%u", both[0] ? "; " : "", sc.n_irq);
+	}
 	return both;
 }
 
