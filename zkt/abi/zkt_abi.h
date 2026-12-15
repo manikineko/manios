@@ -121,6 +121,9 @@
 #define ZKT_KEY_PGDN   0x87
 #define ZKT_KEY_INSERT 0x88
 #define ZKT_KEY_DELETE 0x89
+#define ZKT_KEY_VOLDOWN 0x8A /* the volume keys of a laptop or multimedia keyboard */
+#define ZKT_KEY_VOLUP   0x8B
+#define ZKT_KEY_MUTE    0x8C
 #define ZKT_KEY_F1     0x90 /* F1-F10: 0x90-0x99 */
 #define ZKT_KEY_ALT    0xA0
 

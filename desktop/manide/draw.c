@@ -411,6 +411,20 @@ static void draw_pane(struct gfx_canvas *c, struct window *w)
 	gfx_fill(c, (struct gfx_rect){ in.x, in.y + ih, iw, in.h - ih }, C_PANE);
 }
 
+/* An item's text: Restart and Power off ask "...?" once they have been picked. */
+static const char *menu_label(int i)
+{
+	if (D.menu_power_arm && uptime_ms() < D.menu_power_until && MENU[i].command) {
+		if (D.menu_power_arm == 1 && !strcmp(MENU[i].command, "!reboot")) {
+			return "Restart?  (again)";
+		}
+		if (D.menu_power_arm == 2 && !strcmp(MENU[i].command, "!poweroff")) {
+			return "Power off?  (again)";
+		}
+	}
+	return MENU[i].label;
+}
+
 static void draw_menu(struct gfx_canvas *c)
 {
 	struct gfx_rect r = menu_rect();
@@ -432,8 +446,24 @@ static void draw_menu(struct gfx_canvas *c)
 		                 MD_ICONS_16[MENU[i].icon], MD_ICON_SZ);
 		ui_text(c, &ui_font_12, it.x + 6 + MD_ICON_SZ + 8,
 		        it.y + (ITEM_H - ui_font_12.line_h) / 2,
-		        MENU[i].label, selected ? C_DARK : C_TEXT);
+		        menu_label(i), selected ? C_DARK : C_TEXT);
 	}
+}
+
+struct gfx_rect osd_rect(void)
+{
+	int w = 180, h = 30;
+	return (struct gfx_rect){ (D.width - w) / 2, D.height - h - 36, w, h };
+}
+
+static void draw_osd(struct gfx_canvas *c)
+{
+	struct gfx_rect r = osd_rect();
+	aero_shadow(c, r);
+	aero_glass(c, r, GFX_RGBA(0x10, 0x2D, 0x48, 232), GFX_RGBA(0x09, 0x1B, 0x2E, 244), 44);
+	gfx_outline(c, r, GFX_RGBA(0x78, 0xDC, 0xF5, 165));
+	int tw = ui_text_width(&ui_font_12, D.osd);
+	ui_text(c, &ui_font_12, r.x + (r.w - tw) / 2, r.y + (r.h - ui_font_12.line_h) / 2, D.osd, C_TEXT);
 }
 
 static void draw_cursor(struct gfx_canvas *c)
@@ -493,6 +523,9 @@ void compose(void)
 	}
 	if (D.settings_open) {
 		draw_settings(c);
+	}
+	if (D.osd_until) {
+		draw_osd(c);
 	}
 	draw_cursor(c);
 	gfx_reset_clip(c);

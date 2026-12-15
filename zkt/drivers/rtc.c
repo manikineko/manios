@@ -8,6 +8,7 @@
 #include "cpu.h"
 #include "device.h"
 #include "io.h"
+#include "kerrno.h"
 #include "kprintf.h"
 #include "kstring.h"
 #include "timer.h"
@@ -106,11 +107,84 @@ uint32_t rtc_time(void)
 	return boot_time ? boot_time + (uint32_t)(timer_uptime_ms() / 1000) : 0;
 }
 
-static const struct char_device_ops time_ops = { .pread = time_read };
+/* The inverse of days_from_civil. */
+static void civil_from_days(int32_t z, int32_t *y, uint32_t *m, uint32_t *d)
+{
+	z += 719468;
+	int32_t era = (z >= 0 ? z : z - 146096) / 146097;
+	uint32_t doe = (uint32_t)(z - era * 146097);
+	uint32_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+	int32_t yy = (int32_t)yoe + era * 400;
+	uint32_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+	uint32_t mp = (5 * doy + 2) / 153;
+	*d = doy - (153 * mp + 2) / 5 + 1;
+	*m = mp < 10 ? mp + 3 : mp - 9;
+	*y = yy + (*m <= 2);
+}
+
+static uint8_t to_bcd(uint8_t v)
+{
+	return (uint8_t)((v / 10) << 4 | (v % 10));
+}
+
+/* Writes the time into the CMOS clock too, so it survives a reboot where the
+ * battery works. Best effort: a machine whose clock doesn't keep time just
+ * has its date set again at the next boot. */
+static void rtc_store(uint32_t secs)
+{
+	int32_t y;
+	uint32_t m, d, rem = secs % 86400;
+	civil_from_days((int32_t)(secs / 86400), &y, &m, &d);
+	uint8_t status = cmos(REG_STATUS_B);
+	uint8_t v[6] = { (uint8_t)(rem % 60), (uint8_t)(rem / 60 % 60), (uint8_t)(rem / 3600),
+		         (uint8_t)d, (uint8_t)m, (uint8_t)(y % 100) };
+	if (!(status & HOURS_24)) {
+		return; /* a 12-hour clock: leave it alone */
+	}
+	if (!(status & BINARY_MODE)) {
+		for (int i = 0; i < 6; i++) {
+			v[i] = to_bcd(v[i]);
+		}
+	}
+	static const uint8_t regs[6] = { REG_SECONDS, REG_MINUTES, REG_HOURS, REG_DAY, REG_MONTH, REG_YEAR };
+	cmos_write(REG_STATUS_B, status | 0x80); /* SET: stop updates while writing */
+	for (int i = 0; i < 6; i++) {
+		cmos_write(regs[i], v[i]);
+	}
+	cmos_write(0x32, to_bcd((uint8_t)(y / 100))); /* the century register, where there is one */
+	cmos_write(REG_STATUS_B, status & (uint8_t)~0x80);
+}
+
+/* Writing "SECONDS\n" (since 1970, UTC) sets the clock: `date -s`. */
+static long time_write(struct device *dev, uint32_t offset, const void *buf, size_t len)
+{
+	(void)dev;
+	(void)offset;
+	const char *p = buf;
+	uint64_t v = 0;
+	size_t i = 0;
+	for (; i < len && p[i] >= '0' && p[i] <= '9'; i++) {
+		v = v * 10 + (uint64_t)(p[i] - '0');
+		if (v > 0xFFFFFFFFu) {
+			return -EINVAL;
+		}
+	}
+	if (i == 0 || (i < len && p[i] != '\n' && p[i] != '\0' && p[i] != ' ')) {
+		return -EINVAL;
+	}
+	boot_time = (uint32_t)v - (uint32_t)(timer_uptime_ms() / 1000);
+	rtc_store((uint32_t)v);
+	return (long)len;
+}
+
+static const struct char_device_ops time_ops = { .pread = time_read, .pwrite = time_write };
 static struct device time_device = { .name = "time", .class = DEVICE_CHAR, .char_ops = &time_ops };
 
 void rtc_init(void)
 {
+	/* The device exists whatever the clock says: a machine whose battery
+	 * has gone reads as 1970 until `date -s` sets it. */
+	device_register(&time_device);
 	/* Two identical readings in a row: not torn by an update. */
 	struct reading a, b;
 	uint32_t flags = cpu_irq_save();
@@ -137,7 +211,7 @@ void rtc_init(void)
 	}
 	if (a.month < 1 || a.month > 12 || a.day < 1 || a.day > 31 || a.hour > 23 || a.min > 59
 	    || a.sec > 59) {
-		kprintf("rtc: implausible clock reading, using 1970\n");
+		kprintf("rtc: implausible clock reading, using 1970 (set it with `date -s`)\n");
 		return;
 	}
 	int32_t year = a.year < 70 ? 2000 + a.year : 1900 + a.year;
@@ -146,5 +220,4 @@ void rtc_init(void)
 	            - (uint32_t)(timer_uptime_ms() / 1000);
 	kprintf("rtc: %04ld-%02u-%02u %02u:%02u:%02u UTC\n", (long)year, a.month, a.day, a.hour,
 	        a.min, a.sec);
-	device_register(&time_device);
 }

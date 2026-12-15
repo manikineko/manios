@@ -117,6 +117,9 @@ struct desktop {
 	char hint[128];          /* what Tab could complete */
 
 	bool quit;
+	char osd[32];        /* a message shown for a moment at the bottom of the screen (volume) */
+	uint32_t osd_until;  /* uptime ms; 0: none */
+	bool quiet; /* on a VESA framebuffer: no console messages, they would be drawn over the desktop */
 	bool has_audio;
 
 	int wp_choice;
@@ -124,6 +127,7 @@ struct desktop {
 	int cfg_width, cfg_height;
 	bool sound_enabled;
 	bool lock_on_start;
+	bool lock_default;   /* the lock password is still the shipped "manios": the lock screen says so */
 	char lock_hash[160]; /* sha256:SALT:HASH of the lock password (1.0: no longer kept as typed) */
 	bool cfg_dirty;
 	bool locked;
@@ -135,6 +139,8 @@ struct desktop {
 	bool set_show_pass;
 	char set_pass[PASS_MAX + 1];
 	char set_status[48];
+	int menu_power_arm;         /* 1: Restart was picked once in the F1 menu, 2: Power off */
+	uint32_t menu_power_until;  /* ...pick it again before this (uptime ms) to do it */
 	int set_power_arm;          /* 1: Reboot was clicked once, 2: Power Off */
 	uint32_t set_power_until;   /* ...and a second click before this (uptime ms) confirms it */
 	const char *exit_action;    /* run once ManiDE has closed and the chime has played */
@@ -221,6 +227,8 @@ void compose(void);
 struct gfx_rect cursor_rect(void);
 /* Where the bar shows "ManiDE" (the menu) and workspace ws. */
 struct gfx_rect bar_logo_rect(void);
+struct gfx_rect osd_rect(void);
+void volume_key(const char *cmd);
 struct gfx_rect bar_ws_rect(int ws);
 struct gfx_rect menu_item_rect(int i);
 struct gfx_rect menu_rect(void);

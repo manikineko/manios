@@ -96,7 +96,18 @@ static void ac97_stop(void)
 	reset_channel();
 }
 
-static const struct audio_card card = { "AC'97", ac97_start, ac97_stop };
+/* The master register: 5 bits of attenuation per side, 1.5 dB each, bit 15 mutes. */
+static void ac97_set_volume(int percent, int muted)
+{
+	unsigned att = (unsigned)((100 - percent) * 31 / 100);
+	uint16_t v = (uint16_t)(att << 8 | att);
+	if (muted || percent == 0) {
+		v |= 0x8000;
+	}
+	outw(nam + NAM_MASTER, v);
+}
+
+static const struct audio_card card = { "AC'97", ac97_start, ac97_stop, ac97_set_volume };
 
 void ac97_init(void)
 {

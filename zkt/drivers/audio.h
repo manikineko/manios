@@ -6,7 +6,11 @@
  * interrupt each time one has played. Writes fill the fragments (and
  * wait for room); a fragment the writer hasn't filled in time plays as
  * silence. Once the last writer closes, what is left plays and the card
- * stops. */
+ * stops.
+ *
+ * Device "volume" is the master volume: reading gives "PERCENT\n" or
+ * "PERCENT muted\n"; writing takes "up", "down", "mute", "unmute",
+ * "toggle" or a number 0-100. */
 #ifndef ZKT_DRIVERS_AUDIO_H
 #define ZKT_DRIVERS_AUDIO_H
 
@@ -22,6 +26,8 @@ struct audio_card {
 	/* Plays the ring from fragment 0, round and round. */
 	void (*start)(void);
 	void (*stop)(void);
+	/* Sets the master volume: 0-100, and muted or not (may be NULL). */
+	void (*set_volume)(int percent, int muted);
 };
 
 /* Registers device "audio" for the card, whose ring (AUDIO_BUFFER_BYTES,

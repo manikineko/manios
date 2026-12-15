@@ -598,6 +598,10 @@ int main(int argc, char **argv)
 			snprintf(w, sizeof(w), "shell=%s", c.profile->shell);
 			append_word(line, sizeof(line), w);
 		}
+		if (!strcmp(c.profile->shell, "manide") && !strstr(c.extra, "gfx=")) {
+			/* a desktop needs the display's own graphics mode on real hardware */
+			append_word(line, sizeof(line), "gfx=real");
+		}
 		append_word(line, sizeof(line), "rc=/boot/etc/rc.setup");
 		snprintf(packages, sizeof(packages), "%s", c.profile->packages);
 		if (c.packages[0]) {

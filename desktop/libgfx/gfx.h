@@ -84,6 +84,7 @@ struct gfx_screen {
 	int fb, ctl;
 	int width, height, pitch, depth;
 	bool rgb332; /* VGA: one byte per pixel, RGB 3-3-2 */
+	bool vesa;   /* a real adapter's linear framebuffer: the kernel's text console draws on it too */
 };
 /* Switches to a width x height mode (Bochs VBE), or VGA's 320x200 when
  * width is 0. Returns 0, or -1 with errno set. */

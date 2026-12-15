@@ -49,7 +49,7 @@ WELCOME_CYAN = (0x3F, 0xC8, 0xD8)
 TERM_MARGIN = 4
 MENU_ITEMS = ["Terminal", "NetSurf", "BabraiBrowser", "System info", "Processes", "ManiDOS", "Files",
               "Calculator", "Paint", "Software", "Install ManiOS", "Welcome", "Clock", "About ManiOS", None,
-              "Settings", "Lock screen", "Exit ManiDE"]
+              "Settings", "Lock screen", "Restart", "Power off", "Exit ManiDE"]
 
 
 RAW = []

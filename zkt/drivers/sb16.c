@@ -103,7 +103,14 @@ static void sb16_stop(void)
 	isa_dma_stop(DMA16);
 }
 
-static const struct audio_card card = { "Sound Blaster 16", sb16_start, sb16_stop };
+static void sb16_set_volume(int percent, int muted)
+{
+	uint8_t v = (uint8_t)((muted ? 0 : percent * 31 / 100) << 3);
+	mixer(MIXER_MASTER_L, v);
+	mixer(MIXER_MASTER_R, v);
+}
+
+static const struct audio_card card = { "Sound Blaster 16", sb16_start, sb16_stop, sb16_set_volume };
 
 void sb16_init(void)
 {

@@ -33,6 +33,9 @@ static bool cur_secure;
 static uint8_t cur_signal;
 static uint8_t cur_channel;
 static char pci_note[48];
+/* A real wireless controller is in the machine and no driver drives it: the
+ * pretend networks below would be a lie, so there are none. */
+static bool no_driver;
 
 void wifi_register_driver(const struct wifi_driver *drv)
 {
@@ -51,6 +54,10 @@ static int find_net(const char *ssid)
 
 static void do_scan(void)
 {
+	if (no_driver) {
+		net_count = 0;
+		return;
+	}
 	if (hw_drv && hw_drv->scan) {
 		int n = hw_drv->scan(nets, WIFI_MAX_NETS);
 		if (n >= 0) {
@@ -77,6 +84,9 @@ static int do_connect(const char *ssid, const char *pass)
 {
 	if (!ssid || !ssid[0]) {
 		return -EINVAL;
+	}
+	if (no_driver) {
+		return -ENODEV;
 	}
 	if (hw_drv && hw_drv->connect) {
 		int rc = hw_drv->connect(ssid, pass);
@@ -201,9 +211,11 @@ void wifi_init(void)
 	/* Report any real PCI wireless controller (class 0x02, subclass 0x80). */
 	for (const struct pci_device *d = pci_next(0); d; d = pci_next(d)) {
 		if (d->class == 0x02 && d->subclass == 0x80) {
-			ksnprintf(pci_note, sizeof(pci_note), "pci-%04x:%04x",
+			ksnprintf(pci_note, sizeof(pci_note), "pci-%04x:%04x (no driver)",
 			          (unsigned)d->vendor, (unsigned)d->device);
-			kprintf("wifi: detected PCI wireless controller %04x:%04x at %02x:%02x.%u\n",
+			no_driver = true;
+			net_count = 0;
+			kprintf("wifi: detected PCI wireless controller %04x:%04x at %02x:%02x.%u, no driver for it\n",
 			        (unsigned)d->vendor, (unsigned)d->device,
 			        (unsigned)d->bus, (unsigned)d->dev, (unsigned)d->fn);
 			break;

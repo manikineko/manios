@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Real-hardware fixes (1.0.0 hot fix): a machine whose clock is wrong still
+boots and its date can be set from ManiOS (`date -s`); the master volume
+(/dev/volume) goes up, down, mutes; the volume keys reach ManiDE; and with
+no wireless driver there are no pretend networks."""
+import os
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from console_test import SHELL_PROMPT, Machine, TestFailure  # noqa: E402
+import console_test  # noqa: E402
+
+
+def run_command(m, how, command, needles):
+    return console_test.run_command(m, how, command, needles, prompt=SHELL_PROMPT)
+
+
+def main():
+    kernel = os.path.join(HERE, "..", "build", "manios-zkt.elf")
+    m = Machine(kernel, ["-rtc", "base=2000-06-01", "-device", "AC97"], memory=32)
+    try:
+        m.expect(SHELL_PROMPT, timeout=90)
+        time.sleep(2)
+        out = run_command(m, "serial", "date", ["2000-06-01"])
+        print("PASS: the 2000 clock is read (and the boot got here)", flush=True)
+        run_command(m, "serial", 'date -s "2026-12-15 10:30"', ["2026-12-15 10:30:0"])
+        out = run_command(m, "serial", "date", ["2026-12-15 10:3"])
+        run_command(m, "serial", "date -s 25:99", ["not a valid"])
+        run_command(m, "serial", 'date -s "2026-02-30 10:00"', ["not a valid"])
+        run_command(m, "serial", "date -s @1800000000", ["2027-01-15 08:00:0"])
+        print("PASS: date shows and sets the clock", flush=True)
+        run_command(m, "serial", "cat /dev/volume", ["80"])
+        run_command(m, "serial", "echo up > /dev/volume", [])
+        run_command(m, "serial", "cat /dev/volume", ["90"])
+        run_command(m, "serial", "echo 5 > /dev/volume", [])
+        run_command(m, "serial", "echo down > /dev/volume", [])
+        run_command(m, "serial", "cat /dev/volume", ["0"])
+        run_command(m, "serial", "echo 40 > /dev/volume", [])
+        run_command(m, "serial", "echo mute > /dev/volume", [])
+        run_command(m, "serial", "cat /dev/volume", ["40 muted"])
+        run_command(m, "serial", "echo toggle > /dev/volume", [])
+        run_command(m, "serial", "cat /dev/volume", ["40", "!muted"])
+        print("PASS: /dev/volume", flush=True)
+        run_command(m, "serial", "cat /dev/wifi", ["state disconnected"])
+        print("PASS: /dev/wifi", flush=True)
+    except (TestFailure, OSError) as e:
+        print(f"FAIL: {e}", flush=True)
+        return 1
+    finally:
+        m.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

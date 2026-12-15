@@ -39,6 +39,11 @@ MBR := $(BUILD)/boot/mbr.bin
 CDBOOT := $(BUILD)/boot/cdboot.bin
 STAGE2 := $(BUILD)/boot/stage2.bin
 BOOTAREA := $(BUILD)/manios.bin
+# What the CD boots with (the prompt at boot still lets you change it): a real
+# display adapter's own graphics mode, so ManiDE works on real hardware without
+# typing gfx=auto each time. Nothing is found on a machine with no VESA mode,
+# and it boots in text as before. Installs write their own command line.
+BOOT_CMDLINE := gfx=real
 ISO := $(BUILD)/manios.iso
 KERNEL_STRIPPED := $(BUILD)/manios-zkt.stripped.elf
 DIST := dist
@@ -355,7 +360,7 @@ $(KERNEL_STRIPPED): $(KERNEL)
 
 $(BOOTAREA): $(MBR) $(STAGE2) $(KERNEL_STRIPPED) tools/mkbootarea.py VERSION
 	python3 tools/mkbootarea.py --mbr $(MBR) --stage2 $(STAGE2) --kernel $(KERNEL_STRIPPED) \
-	    --version $(VERSION) -o $@
+	    --version $(VERSION) --cmdline "$(BOOT_CMDLINE)" -o $@
 
 $(ISO): $(BOOTAREA) $(BASE_BOOTAREA) $(CDBOOT) $(MBR) tools/mkiso.py README.md LICENSE
 	python3 tools/mkiso.py --bootarea $(BOOTAREA) --cdboot $(CDBOOT) --mbr $(MBR) \
@@ -458,6 +463,7 @@ test: $(KERNEL) test-images $(TEST_DISK_ONLY)
 	python3 tests/desktop_test.py $(KERNEL)
 	python3 tests/auth_test.py
 	python3 tests/shutdown_test.py
+	python3 tests/hotfix_test.py
 	python3 tests/installpw_test.py
 	python3 tests/ota_test.py
 	python3 tests/gui_frame_test.py

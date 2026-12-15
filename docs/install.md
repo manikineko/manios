@@ -120,6 +120,7 @@ The options are words of the form `KEY=VALUE`:
 | `rc=PATH` | a boot script to run before the shell, e.g. `rc=/boot/etc/rc.cpu` for a CPU server |
 | `shell=PROGRAM` | what the console runs instead of ManiOS's shell (`sh`): `shell=dos` starts ManiOS in ManiDOS ([docs/dos.md](dos.md)) |
 | `gfx=auto` | on real hardware with no Bochs VBE adapter: probe the display's own VESA BIOS for a linear framebuffer (below) |
+| `gfx=real` | like `gfx=auto`, but only on a machine with no Bochs VBE adapter (so not in QEMU or VirtualBox, where ManiDE drives the adapter itself). The CDs boot with this, so a real PC gets ManiDE without typing anything; a desktop install keeps it |
 | `gfx=WxH` | the same probe, but ask for the biggest mode that fits within `W` by `H` (e.g. `gfx=1400x1050`) instead of capping at 1024x768 |
 | `verbose=1` | show the whole boot log on the screen (see below) |
 

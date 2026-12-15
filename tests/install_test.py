@@ -128,8 +128,15 @@ class Install:
     def cd_boots(self):
         m = boot(cdrom=self.iso, order="d")
         try:
-            out = m.expect(SHELL_PROMPT, timeout=120)
-            for needle in [LOADER + self.version, "Boot options: (none)\r\n", "Loading ManiOS",
+            # The CD's own command line is gfx=real (a real adapter's graphics mode, so
+            # nobody types it): this test reads the text screen, so it clears the line.
+            first = m.expect("Press any key within 3 seconds", timeout=60)
+            check("Boot options: gfx=real\r\n" in first, f"the CD does not boot with gfx=auto:\n{first}")
+            m.type_serial(" ")
+            m.expect("boot: ")
+            m.type_serial("\x1b\r")
+            out = first + m.expect(SHELL_PROMPT, timeout=120)
+            for needle in [LOADER + self.version, "Boot options:", "Loading ManiOS",
                            "Starting ManiOS", f"ManiOS {self.version} / ZKT", "bootmod: /dev/bootarea",
                            "Milestone M13", f"ManiOS {self.version} is ready."]:
                 check(needle in out, f"CD boot output lacks {needle!r}:\n{out[-1500:]}")
@@ -152,7 +159,7 @@ class Install:
             m.expect("Press any key within 3 seconds", timeout=60)
             m.type_serial(" ")
             m.expect("boot: ")
-            m.type_serial("sysname=typxx\b\bed verbose=1\r")
+            m.type_serial("\x1bsysname=typxx\b\bed verbose=1\r")
             m.expect(SHELL_PROMPT, timeout=120)
             run_command(m, "serial", "cat /dev/sysname", ["\r\ntyped\r\n"], SHELL_PROMPT)
             # verbose=1: the boot log is on the screen too.

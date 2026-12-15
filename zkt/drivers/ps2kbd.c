@@ -43,6 +43,7 @@ static const struct {
 	{ 0x48, ZKT_KEY_UP },   { 0x50, ZKT_KEY_DOWN }, { 0x4B, ZKT_KEY_LEFT },  { 0x4D, ZKT_KEY_RIGHT },
 	{ 0x47, ZKT_KEY_HOME }, { 0x4F, ZKT_KEY_END },  { 0x49, ZKT_KEY_PGUP },  { 0x51, ZKT_KEY_PGDN },
 	{ 0x52, ZKT_KEY_INSERT }, { 0x53, ZKT_KEY_DELETE },
+	{ 0x2E, ZKT_KEY_VOLDOWN }, { 0x30, ZKT_KEY_VOLUP }, { 0x20, ZKT_KEY_MUTE },
 };
 
 /* Scancode set 1, US layout, codes 0x00-0x39; 0 = no character. Split

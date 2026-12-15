@@ -39,6 +39,7 @@ int gfx_screen_open(struct gfx_screen *s, int width, int height)
 	s->depth = (int)strtol(p, &p, 10);
 	s->pitch = (int)strtol(p, &p, 10);
 	s->rgb332 = strstr(p, "rgb332") != NULL;
+	s->vesa = strstr(p, "vesa") != NULL;
 	s->fb = open("/dev/fb", ORDWR);
 	if (s->fb < 0 || s->width <= 0 || s->height <= 0 || s->width > ROW_MAX) {
 		int err = s->fb < 0 ? errno : EIO;
@@ -83,6 +84,7 @@ int gfx_screen_resize(struct gfx_screen *s, int width, int height)
 	s->depth = nd;
 	s->pitch = np;
 	s->rgb332 = strstr(p, "rgb332") != NULL;
+	s->vesa = strstr(p, "vesa") != NULL;
 	return 0;
 }
 

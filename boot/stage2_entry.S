@@ -292,7 +292,29 @@ vbe_probe:
 	movw $768, gfx_h
 	jmp 20f
 12:
-	/* Not "auto": try "WIDTHxHEIGHT". */
+	/* "real": like "auto", but not when the machine has a Bochs VBE adapter (QEMU,
+	 * VirtualBox, ...): there ManiDE sets the adapter's own mode, and a mode
+	 * set here would only blank the text console until then. */
+	cmpb $'r', (%si)
+	jne 14f
+	cmpb $'e', 1(%si)
+	jne 14f
+	cmpb $'a', 2(%si)
+	jne 14f
+	cmpb $'l', 3(%si)
+	jne 14f
+	movb 4(%si), %al
+	cmpb $0, %al
+	je 16f
+	cmpb $' ', %al
+	jne 14f
+16:
+	movb $1, gfx_real
+	movw $1024, gfx_w
+	movw $768, gfx_h
+	jmp 20f
+14:
+	/* Not "auto" or "real": try "WIDTHxHEIGHT". */
 	call parse_number16
 	jz 11f
 	movw %ax, gfx_w
@@ -323,6 +345,17 @@ vbe_probe:
 	je 18b
 	cmpw $0, gfx_h
 	je 18b
+	cmpb $0, gfx_real
+	je 21f
+	movw $0xB102, %ax                /* PCI BIOS: find device 1234:1111, the Bochs VBE adapter */
+	movw $0x1111, %cx
+	movw $0x1234, %dx
+	xorw %si, %si
+	int $0x1A
+	jc 21f
+	testb %ah, %ah
+	jz 18b                           /* found one: leave the display to ManiDE */
+21:
 
 	movw $VBE_ADDR, %di
 	movb $'V', (%di)                /* "VBE2": ask for VBE 2.0 info */
@@ -919,6 +952,7 @@ need_mib:    .long 0
 best_area:   .long 0
 gfx_w:       .word 0
 gfx_h:       .word 0
+gfx_real:    .byte 0
 cmdline_end: .word 0
 chunk:       .word 0
 sector_size: .word 0

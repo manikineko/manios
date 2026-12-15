@@ -45,6 +45,8 @@ const struct menu_item MENU[] = {
 	{ NULL, NULL, MD_ICON_START },
 	{ "Settings", "!settings", MD_ICON_SETTINGS },
 	{ "Lock screen", "!lock", MD_ICON_LOCK },
+	{ "Restart", "!reboot", MD_ICON_START },
+	{ "Power off", "!poweroff", MD_ICON_START },
 	{ "Exit ManiDE", NULL, MD_ICON_START },
 };
 const int MENU_COUNT = sizeof(MENU) / sizeof(MENU[0]);
@@ -52,6 +54,9 @@ const int MENU_COUNT = sizeof(MENU) / sizeof(MENU[0]);
 /* Progress goes to the console (and the serial line, which tests read). */
 void say(const char *fmt, ...)
 {
+	if (D.quiet) {
+		return;
+	}
 	va_list ap;
 	va_start(ap, fmt);
 	fputs("manide: ", stdout);
@@ -257,6 +262,10 @@ static void step(int timeout_ms)
 		} else {
 			damage_bar();
 		}
+	}
+	if (D.osd_until && uptime_ms() >= D.osd_until) {
+		D.osd_until = 0;
+		damage(osd_rect());
 	}
 	reap_children();
 	compose();
@@ -493,6 +502,7 @@ int main(int argc, char **argv)
 		        width, height, strerror(errno));
 		return 1;
 	}
+	D.quiet = D.screen.vesa;
 	D.width = D.screen.width;
 	D.height = D.screen.height;
 	D.back = gfx_canvas_new(D.width, D.height);
@@ -542,6 +552,7 @@ int main(int argc, char **argv)
 		step(50);
 	}
 	gfx_screen_close(&D.screen);
+	D.quiet = false;
 	gfx_canvas_free(D.wallpaper);
 	close(D.kbd);
 	if (D.mouse >= 0) {

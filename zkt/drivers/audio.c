@@ -29,6 +29,7 @@ static volatile uint32_t started;
 static uint32_t filled, offset; /* offset: bytes in fragment `filled` */
 static bool running;
 static uint32_t opens, underruns;
+static int volume = 80, muted;
 
 static uint8_t *fragment(uint32_t n)
 {
@@ -170,6 +171,67 @@ static const struct char_device_ops audio_ops = {
 };
 static struct device audio_device = { .name = "audio", .class = DEVICE_CHAR, .char_ops = &audio_ops };
 
+static void apply_volume(void)
+{
+	if (card && card->set_volume) {
+		card->set_volume(volume, muted);
+	}
+}
+
+static long volume_read(struct device *dev, uint32_t off, void *buf, size_t len)
+{
+	(void)dev;
+	char text[24];
+	int n = ksnprintf(text, sizeof(text), muted ? "%d muted\n" : "%d\n", volume);
+	if (off >= (uint32_t)n) {
+		return 0;
+	}
+	if (len > (size_t)n - off) {
+		len = (size_t)n - off;
+	}
+	memcpy(buf, text + off, len);
+	return (long)len;
+}
+
+static long volume_write(struct device *dev, uint32_t off, const void *buf, size_t len)
+{
+	(void)dev;
+	(void)off;
+	char cmd[16];
+	size_t n = len < sizeof(cmd) - 1 ? len : sizeof(cmd) - 1;
+	memcpy(cmd, buf, n);
+	while (n && (cmd[n - 1] == '\n' || cmd[n - 1] == ' ')) {
+		n--;
+	}
+	cmd[n] = '\0';
+	if (!strcmp(cmd, "up")) {
+		volume = volume > 90 ? 100 : volume + 10;
+		muted = 0;
+	} else if (!strcmp(cmd, "down")) {
+		volume = volume < 10 ? 0 : volume - 10;
+	} else if (!strcmp(cmd, "mute")) {
+		muted = 1;
+	} else if (!strcmp(cmd, "unmute")) {
+		muted = 0;
+	} else if (!strcmp(cmd, "toggle")) {
+		muted = !muted;
+	} else if (cmd[0] >= '0' && cmd[0] <= '9') {
+		int v = 0;
+		for (size_t i = 0; cmd[i] >= '0' && cmd[i] <= '9' && v <= 1000; i++) {
+			v = v * 10 + (cmd[i] - '0');
+		}
+		volume = v > 100 ? 100 : v;
+		muted = 0;
+	} else {
+		return -EINVAL;
+	}
+	apply_volume();
+	return (long)len;
+}
+
+static const struct char_device_ops volume_ops = { .pread = volume_read, .pwrite = volume_write };
+static struct device volume_device = { .name = "volume", .class = DEVICE_CHAR, .char_ops = &volume_ops };
+
 int audio_register(const struct audio_card *c, uint8_t *r)
 {
 	if (card) {
@@ -177,5 +239,10 @@ int audio_register(const struct audio_card *c, uint8_t *r)
 	}
 	card = c;
 	ring = r;
-	return device_register(&audio_device);
+	apply_volume();
+	int rc = device_register(&audio_device);
+	if (rc == 0) {
+		device_register(&volume_device);
+	}
+	return rc;
 }

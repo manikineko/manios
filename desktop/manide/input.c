@@ -22,6 +22,7 @@ static const char SHIFTED_DIGITS[] = "!@#$%^&*(";
 
 static void set_menu(bool open)
 {
+	D.menu_power_arm = 0;
 	if (D.menu_open != open) {
 		D.menu_open = open;
 		D.menu_sel = 0;
@@ -33,6 +34,22 @@ static void set_menu(bool open)
 
 static void activate(int i)
 {
+	if (MENU[i].label && MENU[i].command
+	    && (!strcmp(MENU[i].command, "!reboot") || !strcmp(MENU[i].command, "!poweroff"))) {
+		/* Restart and Power off ask twice: the first pick turns the item into
+		 * "...?" and keeps the menu open; the second, within five seconds, does it. */
+		int want = !strcmp(MENU[i].command, "!reboot") ? 1 : 2;
+		if (D.menu_power_arm == want && uptime_ms() < D.menu_power_until) {
+			D.exit_action = want == 1 ? "/bin/reboot" : "/bin/poweroff";
+			set_menu(false);
+			D.quit = true;
+		} else {
+			D.menu_power_arm = want;
+			D.menu_power_until = uptime_ms() + 5000;
+			damage(menu_item_rect(i));
+		}
+		return;
+	}
 	set_menu(false);
 	if (!MENU[i].label) {
 		return;
@@ -206,8 +223,52 @@ static bool alt_binding(int key)
 	return true;
 }
 
+/* The volume keys (and Alt+- / Alt+= / Alt+0 for keyboards without them) work
+ * everywhere, the lock screen included. */
+void volume_key(const char *cmd)
+{
+	int fd = open("/dev/volume", OWRITE);
+	if (fd < 0) {
+		strlcpy(D.osd, "No sound card", sizeof(D.osd));
+	} else {
+		write(fd, cmd, strlen(cmd));
+		close(fd);
+		char buf[24] = "";
+		fd = open("/dev/volume", OREAD);
+		long n = fd >= 0 ? read(fd, buf, sizeof(buf) - 1) : -1;
+		if (fd >= 0) {
+			close(fd);
+		}
+		buf[n > 0 ? n : 0] = '\0';
+		for (char *p = buf; *p; p++) {
+			if (*p == '\n') {
+				*p = '\0';
+			}
+		}
+		if (strstr(buf, "muted")) {
+			strlcpy(D.osd, "Volume: muted", sizeof(D.osd));
+		} else {
+			snprintf(D.osd, sizeof(D.osd), "Volume: %s%%", buf);
+		}
+	}
+	D.osd_until = uptime_ms() + 1500;
+	damage(osd_rect());
+}
+
 void handle_key(int key, bool alt)
 {
+	if (key == ZKT_KEY_VOLUP || (alt && key == '=')) {
+		volume_key("up");
+		return;
+	}
+	if (key == ZKT_KEY_VOLDOWN || (alt && key == '-')) {
+		volume_key("down");
+		return;
+	}
+	if (key == ZKT_KEY_MUTE || (alt && key == '0')) {
+		volume_key("toggle");
+		return;
+	}
 	if (D.locked) {
 		lock_key(key);
 		return;

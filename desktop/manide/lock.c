@@ -367,6 +367,7 @@ void lock_open(void)
 	D.prompt_open = false;
 	D.settings_open = false;
 	D.locked = true;
+	D.lock_default = auth_check_line(D.lock_hash, "manios");
 	D.lock_input[0] = '\0';
 	D.lock_error[0] = '\0';
 	damage_all();
@@ -464,7 +465,8 @@ void draw_lock(struct gfx_canvas *c)
 	aero_glass(c, card, theme_glass_top(true), theme_glass_bot(true), 48);
 	gfx_outline(c, card, theme_rim());
 	ui_text(c, &ui_font_12, card.x + 14, card.y + 10, "ManiOS Locked", C_TEXT);
-	ui_text(c, &ui_font_12, card.x + 14, card.y + 27, "Enter password to unlock:", C_DIM);
+	ui_text(c, &ui_font_12, card.x + 14, card.y + 27,
+	        D.lock_default ? "No password set yet: it is \"manios\"" : "Enter password to unlock:", C_DIM);
 
 	struct gfx_rect field = { card.x + 14, card.y + 46, card.w - 28, 24 };
 	gfx_fill(c, field, GFX_RGBA(0x06, 0x10, 0x1A, 225));
