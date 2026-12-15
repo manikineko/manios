@@ -11,6 +11,7 @@
 #include "sched.h"
 #include "timer.h"
 #include "zkt_abi.h"
+#include "wpa.h"
 #include "zrp.h"
 
 #define TEST_PORT 5641 /* not ZRP_PORT: the main server has that one */
@@ -240,6 +241,9 @@ void net_selftest(void)
 	size_t heap_before = heap_used();
 	size_t baseline = sched_thread_count();
 	failure = 0;
+	if (!wpa_selftest()) {
+		panic("selftest: net: the WPA2 crypto (SHA-1, PBKDF2, AES, CCM) disagrees with its test vectors");
+	}
 	if (!thread_create("net-test", loopback_test, 0)) {
 		panic("selftest: net: cannot start the test thread");
 	}
