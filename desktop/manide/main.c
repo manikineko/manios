@@ -38,6 +38,7 @@ const struct menu_item MENU[] = {
 	{ "Calculator", "calc", MD_ICON_CALCULATOR },
 	{ "Paint", "paint", MD_ICON_PAINT },
 	{ "Software", "software", MD_ICON_SOFTWARE },
+	{ "Install ManiOS", "installer", MD_ICON_SOFTWARE },
 	{ "Welcome", "welcome", MD_ICON_WELCOME },
 	{ "Clock", "clock", MD_ICON_CLOCK },
 	{ "About ManiOS", "about", MD_ICON_ABOUT },

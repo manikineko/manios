@@ -405,6 +405,20 @@ int main(int argc, char **argv)
 			yes = 1;
 			continue;
 		}
+		if (!strcmp(o, "--passwords-stdin")) {
+			/* for the graphical installer: two lines on standard input, the
+			 * root password and then the lock screen password (either may be empty) */
+			char line[AUTH_PW_MAX + 2];
+			if (fgets(line, sizeof(line), stdin)) {
+				line[strcspn(line, "\r\n")] = 0;
+				snprintf(c.rootpw, sizeof(c.rootpw), "%s", line);
+			}
+			if (fgets(line, sizeof(line), stdin)) {
+				line[strcspn(line, "\r\n")] = 0;
+				snprintf(c.password, sizeof(c.password), "%s", line);
+			}
+			continue;
+		}
 		if (!strcmp(o, "-h") || !strcmp(o, "--help") || !v) {
 			a = argc;
 			break;
@@ -456,7 +470,7 @@ int main(int argc, char **argv)
 		        "usage: install [-y] DISK [KEY=VALUE...]\n"
 		        "       install [-y] --profile desktop|server|server-dos|custom [--pkg A,B]\n"
 		        "               [--hostname NAME] [--net dhcp|A.B.C.D/N[,GW]] [--dns A.B.C.D]\n"
-		        "               [--repo cd|URL] [--lock-password-file F] [--root-password-file F] DISK [KEY=VALUE...]\n"
+		        "               [--repo cd|URL] [--passwords-stdin] [--lock-password-file F] [--root-password-file F] DISK [KEY=VALUE...]\n"
 		        "       install            (asks step by step)\n"
 		        "  DISK: a whole hard disk, such as ata0, sata0 or vd0 (see ls /dev)\n");
 		return 2;
