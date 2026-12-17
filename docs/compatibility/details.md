@@ -3043,3 +3043,30 @@ Six user-listed COAST archives were tested. Full commands, archive hashes and li
 - **Test:** `ROW4T.COM`, 1, 4, q on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
 - **Observed:** The menu draws and Q quits; starting a game with 1 was not verified.
 - **Status:** **Partial**. Evidence: [2026-12-17-freedos-batch.md](2026-12-17-freedos-batch.md#freedos-row4). Archive SHA-256: `594d64331b18234dd5b09c4698dc543e2841565b4cf973784157eaf6830264c8`.
+
+## Public-domain and GNU games, 2026-12-17 (ManiOS 1.0.2 development)
+Tested on a ManiOS 1.0.2 development build (dosrun console lines and console handles of programs started through EXEC; kernel sha256 `3376bd7945a99cf12e6351c5d0be6fc9d2bf07b0d2b472ec32186bb09da2b782`), QEMU i386, 486 CPU, 64 MiB RAM, disposable FAT16 images. The two Working games are repository packages that need ManiOS 1.0.2 (`minos`) and start through PKGHOME.COM.
+
+### GNU Chess (GNUCHESR)
+
+- **Source and version:** [FreeDOS 1.4 package `gnuchess` 4.0 patch 60](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/games/gnuchess/20250527.3/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/games/gnuchess.zip)).
+- **Listed license:** GNU General Public License, Version 2.
+- **Test:** `gnuchess` (repository package) from the disk root: `40 5`, `e2e4`, `quit`, over the serial console; PKGHOME.COM starts GNUCHESR.EXE in its own directory, where MISC\GNUCHESS.LAN and the opening book are.
+- **Observed:** Plays: after a time control (40 5) it answers e2e4 with its own move, and quit returns to ManiOS. Needs ManiOS 1.0.2 (older dosrun lost the first key of each move). GNUCHESS.EXE and GNUCHESN.EXE draw with ANSI escapes (NANSI.SYS) and are not packaged.
+- **Status:** **Working**. Evidence: [2026-12-17-freedos-games.json](2026-12-17-freedos-games.json). Archive SHA-256: `62f040ef7e8c3e86c6f71c81838a521a845662b4fb96c5053e4c2fa8c7ed1139`.
+
+### Eliza
+
+- **Source and version:** [FreeDOS 1.4 package `eliza` 1.01a](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/games/eliza/20250409.8/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/games/eliza.zip)).
+- **Listed license:** Public Domain.
+- **Test:** `eliza` (repository package) from the disk root, a line typed on the PS/2 keyboard, `quit`; PKGHOME.COM starts ELIZA.EXE in its own directory, where RESPONSE.DAT is.
+- **Observed:** Answers a typed line ("Tell me more about such feelings.") and QUIT returns to ManiOS. Needs ManiOS 1.0.2 (older dosrun gave console lines no LF, so its readln stalled).
+- **Status:** **Working**. Evidence: [2026-12-17-freedos-games.json](2026-12-17-freedos-games.json). Archive SHA-256: `cb1ddf8532becc8e7c2d1ba20cfaf3b75472c8ee9e69463729031044bf18439f`.
+
+### EV4DE
+
+- **Source and version:** [FreeDOS 1.4 package `ev4de` 1.2a](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/games/ev4de/20250409.8/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/games/ev4de.zip)).
+- **Listed license:** GNU General Public License, Version 3.
+- **Test:** `EV4DE.EXE` through a launcher in its directory, ManiOS 1.0.1.
+- **Observed:** Stops at an OUT to VGA sequencer port 03C4h (opcode EE at 1970:7336), which dosrun does not emulate.
+- **Status:** **Broken**. Evidence: [2026-12-17-freedos-games.md](2026-12-17-freedos-games.md). Archive SHA-256: `3a10c513af8f1c82fae73c5f9cd1d4d84594aec10aff4275253eeed133301f78`.

@@ -163,7 +163,7 @@ CD_REPO ?=
 # A recipe that fails leaves no half-made file behind for make to trust.
 .DELETE_ON_ERROR:
 
-all: $(KERNEL) $(ISO) $(TEST_DISK_ONLY)
+all: $(KERNEL) $(ISO) $(TEST_DISK_ONLY) $(PKGHOME)
 
 toolchain:
 	tools/toolchain/build-i686-elf-toolchain.sh
@@ -352,6 +352,17 @@ $(CDBOOT): $(BUILD)/boot/cdboot.o boot/sector.ld
 	$(LD) -nostdlib -T boot/sector.ld -o $@ $<
 	@test $$(stat -c %s $@) -eq 2048 || { echo "$@: not 2048 bytes"; rm -f $@; exit 1; }
 
+# PKGHOME.COM (1.0.2): the starter tools/mkrepo.py puts in a DOS package
+# whose program must run in its own directory (repo/pkghome/pkghome.S).
+PKGHOME := $(BUILD)/repo/PKGHOME.COM
+
+$(BUILD)/repo/pkghome.o: repo/pkghome/pkghome.S
+	@mkdir -p $(dir $@)
+	$(CC) $(BOOT_CFLAGS) -c $< -o $@
+
+$(PKGHOME): $(BUILD)/repo/pkghome.o repo/pkghome/com.ld
+	$(LD) -nostdlib -T repo/pkghome/com.ld -o $@ $<
+
 $(STAGE2): $(BUILD)/boot/stage2_entry.o $(BUILD)/boot/stage2.o boot/stage2.ld
 	$(LD) -nostdlib -T boot/stage2.ld -o $@ $(BUILD)/boot/stage2_entry.o $(BUILD)/boot/stage2.o
 
@@ -446,7 +457,7 @@ release: $(ISO) $(KERNEL)
 run: $(KERNEL)
 	tools/qemu-run.sh $(KERNEL)
 
-test: $(KERNEL) test-images $(TEST_DISK_ONLY)
+test: $(KERNEL) test-images $(TEST_DISK_ONLY) $(PKGHOME)
 	python3 tools/mkfont.py --check
 	tests/boot_smoke_test.sh $(KERNEL)
 	python3 tests/install_test.py $(BUILD)
@@ -488,12 +499,14 @@ test: $(KERNEL) test-images $(TEST_DISK_ONLY)
 	python3 tests/dosrun_seek_test.py
 	python3 tests/dosrun_timer_test.py
 	python3 tests/dosrun_keyboard_queue_test.py
+	python3 tests/dosrun_console_line_test.py
 	python3 tests/vga_wrap_test.py
 	python3 tests/dosrun_operand32_test.py
 	python3 tests/dosrun_aam_test.py
 	python3 tests/dosrun_into_test.py
 	python3 tests/dosrun_string_test.py
 	python3 tests/dosrun_exec_test.py
+	python3 tests/pkghome_test.py
 	python3 tests/dosrun_runtime_test.py
 	python3 tests/dosrun_port_test.py
 	python3 tests/dosrun_device_test.py

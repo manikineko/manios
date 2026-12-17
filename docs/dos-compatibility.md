@@ -2,9 +2,9 @@
 
 Last updated: **2026-12-17**. ManiOS version: **0.28.0**.
 
-**230 programs:** 🟢 **105 Working** · 🟡 **49 Partial** · 🔴 **61 Broken/unsupported** · ⚪ **15 Untested**
+**233 programs:** 🟢 **107 Working** · 🟡 **49 Partial** · 🔴 **62 Broken/unsupported** · ⚪ **15 Untested**
 
-**Working + Partial: 154 / 230 programs (67.0%).**
+**Working + Partial: 156 / 233 programs (67.0%).**
 
 This percentage describes catalog entries whose tested task works at
 least partially; it does not claim that every feature of those programs
@@ -20,7 +20,7 @@ works. The full test history is in
 | 🔴 | Unsupported | A required CPU mode, subsystem or interface is missing. |
 | ⚪ | Untested | No current result. |
 
-## 🟢 Working (105)
+## 🟢 Working (107)
 
 | Application | Version / media | Verified task | Evidence | Last tested |
 | --- | --- | --- | --- | --- |
@@ -59,6 +59,7 @@ works. The full test history is in
 | [EASTER](compatibility/details.md#easter) | 1.2 (1993-05-04) | Calculated Easter 2001 as Sunday, April 15, matching the published calendar date. | [transcript](compatibility/2026-11-22-028-working-retest.json) | 2026-11-22 |
 | [EDICE](compatibility/details.md#edice) | version unverified (1996 archive) | Opened the electronic dice screen and rendered a one-die roll; escape was sent to exit. | [transcript](compatibility/2026-11-22-028-working-retest.json) | 2026-11-22 |
 | [EDITV](compatibility/details.md#editv-41) | 4.1 US, `editv41u.zip` | Inserted `Z`, moved right, inserted then removed `Y` with Backspace, saved with F2, and reopened. The disposable FAT16 file independently contains `Zalpha one` followed by the original remaining lines. | [transcript](compatibility/2026-11-22-028-working-retest.json) | 2026-11-22 |
+| [Eliza](compatibility/details.md#eliza) | 1.01a | Answers a typed line ("Tell me more about such feelings.") and QUIT returns to ManiOS. Needs ManiOS 1.0.2 (older dosrun gave console lines no LF, so its readln stalled). | [transcript](compatibility/2026-12-17-freedos-games.json) | 2026-12-17 |
 | [EVAL](compatibility/details.md#eval) | `EVAL.EXE` (COAST archive dated 1987) | `2+3`, `7/2`, `2*3.25` and `10-4` print 5, 3.5, 6.5 and 6. With no coprocessor present it uses its own floating-point emulation. | [evidence](compatibility/2026-11-22-028-targeted-retest.md) | 2026-11-22 |
 | [EXE2BIN](compatibility/details.md#exe2bin) | 1.5a | Converted a small MZ program (entry 0000:0100, no relocations) to a .COM file equal byte for byte to its image without the first 256 bytes; the .COM prints its message. | [transcript](compatibility/2026-12-17-freedos-batch.json) | 2026-12-17 |
 | [EXEMENU](compatibility/details.md#exemenu) | 2.2 (1991) | Selection launches ACTION.COM, returns to the menu and exits; exact EXEMENU CHILD OK marker persists on disk. BAT/BAS dispatch untested. | [transcript](compatibility/2026-11-22-028-working-retest.json) | 2026-11-22 |
@@ -84,6 +85,7 @@ works. The full test history is in
 | [Frotz](compatibility/details.md#frotz) | 2.43a | Plays Zork I (ZORK1.Z3): West of House, opening the mailbox and reading the leaflet; quit returns to ManiOS. The package has no story file of its own. | [transcript](compatibility/2026-12-17-freedos-batch.json) | 2026-12-17 |
 | [GETLINES](compatibility/details.md#getlines) | 1.0 (1994-05-21) | Selected line 2 from a three-line file and displayed its line number and content. | [transcript](compatibility/2026-11-22-028-working-retest.json) | 2026-11-22 |
 | [GNU bc](compatibility/details.md#gnu-bc) | 1.02a | Relative and drive-qualified input files produce 4, 156 and 3.1428 for the tested calculations. | [transcript](compatibility/2026-11-22-028-working-retest.json) | 2026-11-22 |
+| [GNU Chess (GNUCHESR)](compatibility/details.md#gnu-chess-gnuchesr) | 4.0 patch 60 | Plays: after a time control (40 5) it answers e2e4 with its own move, and quit returns to ManiOS. Needs ManiOS 1.0.2 (older dosrun lost the first key of each move). | [transcript](compatibility/2026-12-17-freedos-games.json) | 2026-12-17 |
 | [GNU grep](compatibility/details.md#gnu-grep) | 2.0a | Complete serial transcript contains the expected beta target match. | [transcript](compatibility/2026-11-22-028-working-retest.json) | 2026-11-22 |
 | [GW-BASIC](compatibility/details.md#gw-basic-323) | 3.23 (1988; GWBASIC.EXE) | `PRINT 2+3*4` prints 14; a FOR/NEXT program entered and RUN prints 1, 4, 9; SYSTEM returns to ManiOS. SAVE/LOAD untested. | [evidence](compatibility/2026-11-22-028-targeted-retest.md) | 2026-11-22 |
 | [GZIP](compatibility/details.md#gzip) | 1.2.4a | Compressed and decompressed the file; mcopy plus host comparison confirmed exact bytes. The DOS 8.3 names were INPUT.TXz and INPUT.TX. | [transcript](compatibility/2026-11-22-028-working-retest.json) | 2026-11-22 |
@@ -184,7 +186,7 @@ works. The full test history is in
 | [ZDir](compatibility/details.md#zdir) | 2.1b | Actual VGA screen shows readable CP437 borders and correct fixture names. Listing returns; navigation and output metadata/options are not verified. | [transcript](compatibility/2026-10-28-bugfix-results.json) | 2026-10-28 |
 | [zmiy](compatibility/details.md#zmiy) | 0.85.2a | Draws the snake field (score, level, speed) and quits on Esc then Y; steering the snake was not verified. | [evidence](compatibility/2026-12-17-freedos-batch.md) | 2026-12-17 |
 
-## 🔴 Broken and unsupported (61)
+## 🔴 Broken and unsupported (62)
 
 | Application | Version / media | Status | Blocker | Evidence | Last tested |
 | --- | --- | --- | --- | --- | --- |
@@ -212,6 +214,7 @@ works. The full test history is in
 | [DOSStart](compatibility/details.md#dosstart-19b) | 1.9b build 7.08.2002, `dosstart.zip` | 🔴 **Unsupported** | Passes IN 21h; reports "DOS Start! requires a VGA screen" despite the VGA identification calls, then exits. | [evidence](compatibility/2026-11-22-028-targeted-retest.md) | 2026-11-22 |
 | [DRCS-VeCalc](compatibility/details.md#drcs-vecalc) | 1.11 (1989) | 🔴 **Broken** | The documented startup command returns immediately to the ManiOS shell; no calculator UI or first-run `VEC.DAT` appears. | [evidence](compatibility/2026-10-25-calculator-menu-tests.md) | 2026-10-25 |
 | [Drobos](compatibility/details.md#drobos) | 1.3 (DRoboWHOids), `drobos.zip` | 🔴 **Unsupported** | Passes x87, the 3DAh word read and the attribute controller, then stops on the VGA graphics controller (word OUT 03CEh). | [evidence](compatibility/2026-11-22-028-targeted-retest.md) | 2026-11-22 |
+| [EV4DE](compatibility/details.md#ev4de) | 1.2a | 🔴 **Broken** | Stops at an OUT to VGA sequencer port 03C4h (opcode EE at 1970:7336), which dosrun does not emulate. | [evidence](compatibility/2026-12-17-freedos-games.md) | 2026-12-17 |
 | [File Maven](compatibility/details.md#file-maven-35a) | 3.5a | 🔴 **Broken** | Installer, main executable and launcher pass the clock wait, then fail on `IN AL,DX`; no usable manager. | [transcript](compatibility/2026-10-23-maven.txt) | 2026-10-23 |
 | [File Slicer](compatibility/details.md#file-slicer) | 0.24 (BETA) | 🔴 **Broken** | Stops with "FATAL ERROR: TEMP directory required." although TEMP=C:\TMP is set (SvarCOM's SET shows it) and the directory exists. | [evidence](compatibility/2026-12-17-freedos-batch.md) | 2026-12-17 |
 | [Ford Driving Simulator](compatibility/details.md#ford-driving-simulator) | 1988 models, `ford.zip` | 🔴 **Unsupported** | Passes IN 21h, then stops on the diskette controller (OUT 03F2h). | [evidence](compatibility/2026-11-22-028-targeted-retest.md) | 2026-11-22 |
@@ -272,7 +275,7 @@ works. The full test history is in
 
 ## Scope and method
 
-Tested against ManiOS 0.28.0 (`0.28.0 DOS compatibility update (see docs/releases/0.28.0.md)`, kernel `ff11193faa0d3e4a1f6761a416f55a6aba1bcc06cab7790712898f8dea90ce9f`). Environment: QEMU i386, CPU 486, 64 MiB RAM; disposable FAT16 images. 82 Working entries re-verified with scripted workflows and 41 targeted entries retested on this build on 2026-11-22; other entries retain historical evidence. The 30 FreeDOS 1.4 programs added on 2026-12-17 were tested on ManiOS 1.0.1 (kernel sha256 0ef6a301b71951f9...), same QEMU setup..
+Tested against ManiOS 0.28.0 (`0.28.0 DOS compatibility update (see docs/releases/0.28.0.md)`, kernel `ff11193faa0d3e4a1f6761a416f55a6aba1bcc06cab7790712898f8dea90ce9f`). Environment: QEMU i386, CPU 486, 64 MiB RAM; disposable FAT16 images. 82 Working entries re-verified with scripted workflows and 41 targeted entries retested on this build on 2026-11-22; other entries retain historical evidence. The 30 FreeDOS 1.4 programs added on 2026-12-17 were tested on ManiOS 1.0.1 (kernel sha256 0ef6a301b71951f9...), same QEMU setup. The 2026-12-17 public-domain and GNU games (GNU Chess, Eliza, EV4DE) were tested on a ManiOS 1.0.2 development build..
 
 Applications are started with `dosrun` from a fresh disposable FAT16
 image per case. Transcripts and screenshots are stored in

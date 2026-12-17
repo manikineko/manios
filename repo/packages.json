@@ -683,6 +683,38 @@
       "cmds": {
         "dedit": "EDIT.EXE"
       }
+    },
+    {
+      "name": "gnuchess",
+      "zip": "gnuchess.zip",
+      "origin": "games/gnuchess.zip",
+      "compat": "freedos-gnuchess",
+      "files": {
+        "GAMES/GNUCHESS/GNUCHESR.EXE": "GNUCHESR.EXE",
+        "GAMES/GNUCHESS/MISC/": "MISC/",
+        "GAMES/GNUCHESS/README": "README",
+        "GAMES/GNUCHESS/CHESS.LST": "CHESS.LST"
+      },
+      "cmds": {
+        "gnuchess": "GNUCHESR.EXE"
+      },
+      "home": true,
+      "minos": "1.0.2",
+      "summary": "GNU Chess 4.0: chess against the computer. Moves are typed as e2e4; it first asks for a time control such as 40 5 (40 moves in 5 minutes)."
+    },
+    {
+      "name": "eliza",
+      "zip": "eliza.zip",
+      "origin": "games/eliza.zip",
+      "compat": "freedos-eliza",
+      "files": {
+        "GAMES/ELIZA/": ""
+      },
+      "cmds": {
+        "eliza": "ELIZA.EXE"
+      },
+      "home": true,
+      "minos": "1.0.2"
     }
   ],
   "groups": {
@@ -726,7 +758,9 @@
       "exe2bin"
     ],
     "dos-games": [
-      "frotz"
+      "frotz",
+      "gnuchess",
+      "eliza"
     ]
   }
 }

@@ -1,0 +1,47 @@
+{
+  "date": "2026-12-17",
+  "build": "ManiOS 1.0.2 development (dosrun cooked console lines, console handles inherited through EXEC, PKGHOME.COM)",
+  "kernel_sha256": "3376bd7945a99cf12e6351c5d0be6fc9d2bf07b0d2b472ec32186bb09da2b782",
+  "environment": "QEMU i386, 486 CPU, 64 MiB RAM; disposable FAT16 disk; packages installed by pkg from a locally built, signed repository (manidos, gnuchess, eliza)",
+  "install": {
+    "commands": ["pkg update", "sudo pkg install gnuchess eliza"],
+    "observed": [
+      "pkg: installed gnuchess 4.0patch60 -- run: gnuchess",
+      "pkg: installed eliza 1.01a -- run: eliza"
+    ],
+    "launcher": [
+      "#!/bin/dosrun --launcher",
+      "# pkg: gnuchess 4.0patch60",
+      "program /n/ata0p1/manios/pkg/dos/gnuchess/PKGHOME.COM",
+      "env PKGRUN=GNUCHESR.EXE"
+    ]
+  },
+  "results": {
+    "gnuchess": {
+      "result": "PASS",
+      "cwd": "/n/ata0p1",
+      "input": "serial console: 40 5, e2e4, quit",
+      "observed": ["Your move is? e2e4", "1. ... e7e5", "My move is: e7e5", "Your move is? quit"],
+      "checks": ["no \"Illegal move\"", "returned to the shell prompt"]
+    },
+    "eliza": {
+      "result": "PASS",
+      "cwd": "/n/ata0p1",
+      "input": "PS/2 keyboard: i feel sad today, quit",
+      "observed": ["Hi! I'm Eliza. I am your personal therapy computer.", "Please tell me your problem.", "i feel sad today", "Tell me more about such feelings."],
+      "checks": ["returned to the shell prompt", "pwd still /n/ata0p1 afterwards"]
+    }
+  },
+  "older_release": {
+    "kernel": "ManiOS 1.0.1 release",
+    "observed": [
+      "pkg: gnuchess needs ManiOS 1.0.2 or later; this is 1.0.1",
+      "pkg: eliza needs ManiOS 1.0.2 or later; this is 1.0.1"
+    ],
+    "result": "refused, nothing installed"
+  },
+  "before_the_fix": {
+    "gnuchess": "e2e4 typed at the prompt reached the program as 2e4: its C runtime read on past the CR for an LF and took the first key of the next line",
+    "eliza": "a typed line got no answer: Turbo Pascal's readln waited for the LF after the CR"
+  }
+}

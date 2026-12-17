@@ -162,6 +162,14 @@ struct dos_state {
 	char last_console_line[128];
 	uint8_t last_console_len;
 	uint8_t last_console_line_ready;
+	/* DOS reads the console through a handle a line at a time (cooked
+	 * mode, 1.0.2): the edited line with its CR LF, and how much of it
+	 * the program has had. IOCTL 4401h bit 5 (raw) returns keys as
+	 * they come instead. */
+	char con_line[130];
+	uint8_t con_line_len, con_line_pos;
+	uint8_t con_raw;
+	uint8_t input_from_keyboard; /* the last key read came from /dev/kbd */
 	uint8_t keyboard_port_data[2];
 	uint8_t keyboard_port_count;
 	uint8_t keyboard_port_has_event;
@@ -1207,6 +1215,7 @@ static int con_read_input(struct dos_state *d, int timeout_ms)
 #endif
 	uint8_t byte;
 	if (read(fd, &byte, 1) != 1) return -1;
+	d->input_from_keyboard = keyboard;
 	int key = keyboard ? keyboard_event(d, byte) : (byte == '\n' ? '\r' : byte);
 	if (key == '\r' || key == '\n') {
 		d->last_console_line[d->last_console_len] = '\0';
@@ -1411,6 +1420,74 @@ static int con_getc(struct dos_state *d)
 		return key;
 	}
 	return ch;
+}
+
+/* Whether a handle's descriptor is the console: dosrun's own standard
+ * input or output, or (1.0.2) a duplicate of the console, which is what
+ * a program started through EXEC inherits -- before 1.0.2 such a child's
+ * console reads and writes went past the console layer: no PS/2 keys,
+ * lines without CR, output beside the emulated screen. A redirected
+ * standard input or output stays the file it is. */
+static bool handle_reads_console(struct dos_state *d, int fd)
+{
+	return fd == d->con_in || (isatty(fd) && isatty(d->con_in));
+}
+
+static bool handle_writes_console(struct dos_state *d, int fd)
+{
+	return fd == d->con_out || fd == 2 || (isatty(fd) && isatty(d->con_out));
+}
+
+/* Reads one line for a cooked console read (INT 21h AH=3Fh on CON), as
+ * DOS does: Backspace edits, Enter ends the line, and the program gets
+ * the line followed by CR LF -- C and Pascal runtimes read on after a CR
+ * to find its LF. Keys from the PS/2 keyboard are echoed here; the
+ * serial console's line discipline has already echoed and edited its
+ * lines. Extended keys have no meaning in the line and are dropped.
+ * Returns the line's length with its CR LF, or -1 at end of input. */
+static int con_line_fill(struct dos_state *d)
+{
+	const int max = (int)sizeof(d->con_line) - 2;
+	int n = 0, typed = 0;
+	d->con_line_len = d->con_line_pos = 0;
+	for (;;) {
+		int ch = con_getc(d);
+		if (ch < 0) {
+			if (!n && !typed) return -1;
+			break;
+		}
+		typed = 1;
+		bool echo = d->input_from_keyboard;
+		if (ch == 0) {
+			(void)con_getc(d); /* the extended key's scan code */
+			continue;
+		}
+		if (ch == '\r' || ch == '\n') {
+			if (echo) {
+				con_putc(d, '\r');
+				con_putc(d, '\n');
+			}
+			break;
+		}
+		if (ch == '\b' || ch == 0x7F) {
+			if (n > 0) {
+				n--;
+				if (echo) {
+					con_putc(d, '\b');
+					con_putc(d, ' ');
+					con_putc(d, '\b');
+				}
+			}
+			continue;
+		}
+		if ((ch < 32 && ch != '\t' && ch != 0x1A) || n >= max - 1) continue;
+		d->con_line[n++] = (char)ch;
+		if (echo) con_putc(d, (uint8_t)ch);
+	}
+	d->con_line[n++] = '\r';
+	d->con_line[n++] = '\n';
+	d->con_line_len = (uint8_t)n;
+	return n;
 }
 
 /* Prints a '$'-terminated string at DS:DX (DOS function 9). */
@@ -1876,11 +1953,13 @@ static enum cpu_stop dos21(struct dos_state *d, struct cpu *c)
 		return CPU_OK;
 	}
 
-	case 0x0B: /* console input status */
-		c->r[AX] = (uint16_t)((c->r[AX] & 0xFF00) | (con_peek(d) >= 0 ? 0xFF : 0));
+	case 0x0B: /* console input status: a key, or the rest of a cooked line */
+		c->r[AX] = (uint16_t)((c->r[AX] & 0xFF00) |
+		                      (d->con_line_pos < d->con_line_len || con_peek(d) >= 0 ? 0xFF : 0));
 		return CPU_OK;
 
 	case 0x0C: { /* flush the input buffer, then do AL's function */
+		d->con_line_len = d->con_line_pos = 0;
 		while (con_peek(d) >= 0) (void)con_getc(d);
 		uint8_t al = (uint8_t)(c->r[AX] & 0xFF);
 		c->r[AX] = (uint16_t)al << 8;
@@ -2063,12 +2142,24 @@ static enum cpu_stop dos21(struct dos_state *d, struct cpu *c)
 	case 0x5B:
 		return dos_file(d, c, ah);
 
-	case 0x44: { /* IOCTL get device information (4400h). */
-		if ((c->r[AX] & 255) != 0) {
+	case 0x44: { /* IOCTL get (4400h) and set (4401h) device information. */
+		uint8_t sub = (uint8_t)(c->r[AX] & 255);
+		if (sub > 1) {
 			c->r[AX] = 1; set_cf(c, 1); return CPU_OK;
 		}
 		if (bx >= HANDLES || d->handle_fd[bx] < 0) {
 			c->r[AX] = 6; set_cf(c, 1); return CPU_OK;
+		}
+		if (sub == 1) {
+			/* Only the console's raw bit (5) can be set: raw reads
+			 * return keys as they come, cooked reads an edited line.
+			 * DH is ignored, as programs often pass 4400h's DX back. */
+			if (!isatty(d->handle_fd[bx])) {
+				c->r[AX] = 1; set_cf(c, 1); return CPU_OK;
+			}
+			d->con_raw = (dx & 0x20) != 0;
+			set_cf(c, 0);
+			return CPU_OK;
 		}
 		/* Classify the actual descriptor: stdin can be a file, and a
 		 * duplicate console descriptor can have any DOS handle number.
@@ -2076,7 +2167,8 @@ static enum cpu_stop dos21(struct dos_state *d, struct cpu *c)
 		 * remain unsupported rather than silently claiming success. */
 		/* CON: character-driver attribute, not at EOF, device,
 		 * INT29 recipient, console input and console output. */
-		c->r[DX] = isatty(d->handle_fd[bx]) ? 0x80D3 : d->handle_drive[bx];
+		c->r[DX] = isatty(d->handle_fd[bx]) ? (0x80D3 | (d->con_raw ? 0x20 : 0))
+		                                    : d->handle_drive[bx];
 		set_cf(c, 0);
 		return CPU_OK;
 	}
@@ -2343,7 +2435,16 @@ enum cpu_stop dos_file(struct dos_state *d, struct cpu *c, uint8_t ah)
 			break;
 		}
 		long got;
-		if (d->handle_fd[bx] == d->con_in) {
+		bool console = handle_reads_console(d, d->handle_fd[bx]);
+		if (console && !d->con_raw && isatty(d->con_in)) {
+			/* Cooked: whole lines, as many bytes of one as asked
+			 * for; the rest waits for the next read. */
+			got = 0;
+			if (d->con_line_pos < d->con_line_len || con_line_fill(d) >= 0) {
+				while ((uint16_t)got < n && d->con_line_pos < d->con_line_len)
+					buf[got++] = (uint8_t)d->con_line[d->con_line_pos++];
+			}
+		} else if (console) {
 			got = 0;
 			while ((uint16_t)got < n) {
 				if (got && con_peek(d) < 0) break;
@@ -2385,7 +2486,7 @@ enum cpu_stop dos_file(struct dos_state *d, struct cpu *c, uint8_t ah)
 		 * one coherent picture. Redirected handles and the host harness
 		 * keep the raw stream. */
 		#ifdef MANIOS_VERSION
-		if (d->handle_fd[bx] == d->con_out || d->handle_fd[bx] == 2) {
+		if (handle_writes_console(d, d->handle_fd[bx])) {
 			for (uint16_t i = 0; i < n; i++) con_putc(d, buf[i]);
 			free(buf);
 			c->r[AX] = n;

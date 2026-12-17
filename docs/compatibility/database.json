@@ -5,7 +5,7 @@
     "version": "0.28.0",
     "commit": "0.28.0 DOS compatibility update (see docs/releases/0.28.0.md)",
     "kernel_sha256": "ff11193faa0d3e4a1f6761a416f55a6aba1bcc06cab7790712898f8dea90ce9f",
-    "environment": "QEMU i386, CPU 486, 64 MiB RAM; disposable FAT16 images. 82 Working entries re-verified with scripted workflows and 41 targeted entries retested on this build on 2026-11-22; other entries retain historical evidence. The 30 FreeDOS 1.4 programs added on 2026-12-17 were tested on ManiOS 1.0.1 (kernel sha256 0ef6a301b71951f9...), same QEMU setup."
+    "environment": "QEMU i386, CPU 486, 64 MiB RAM; disposable FAT16 images. 82 Working entries re-verified with scripted workflows and 41 targeted entries retested on this build on 2026-11-22; other entries retain historical evidence. The 30 FreeDOS 1.4 programs added on 2026-12-17 were tested on ManiOS 1.0.1 (kernel sha256 0ef6a301b71951f9...), same QEMU setup. The 2026-12-17 public-domain and GNU games (GNU Chess, Eliza, EV4DE) were tested on a ManiOS 1.0.2 development build."
   },
   "details": "details.md",
   "apps": [
@@ -3043,6 +3043,51 @@
       "source_page": "https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/games/row4/20250410.0/index.html",
       "license": "GNU Affero General Public License, version 3 or later",
       "archive_sha256": "594d64331b18234dd5b09c4698dc543e2841565b4cf973784157eaf6830264c8"
+    },
+    {
+      "id": "freedos-gnuchess",
+      "name": "GNU Chess (GNUCHESR)",
+      "version": "4.0 patch 60",
+      "status": "Working",
+      "kind": "game",
+      "summary": "Plays: after a time control (40 5) it answers e2e4 with its own move, and quit returns to ManiOS. Needs ManiOS 1.0.2 (older dosrun lost the first key of each move).",
+      "anchor": "gnu-chess-gnuchesr",
+      "evidence": "2026-12-17-freedos-games.json",
+      "last_tested": "2026-12-17",
+      "source": "https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/games/gnuchess.zip",
+      "source_page": "https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/games/gnuchess/20250527.3/index.html",
+      "license": "GNU General Public License, Version 2",
+      "archive_sha256": "62f040ef7e8c3e86c6f71c81838a521a845662b4fb96c5053e4c2fa8c7ed1139"
+    },
+    {
+      "id": "freedos-eliza",
+      "name": "Eliza",
+      "version": "1.01a",
+      "status": "Working",
+      "kind": "game",
+      "summary": "Answers a typed line (\"Tell me more about such feelings.\") and QUIT returns to ManiOS. Needs ManiOS 1.0.2 (older dosrun gave console lines no LF, so its readln stalled).",
+      "anchor": "eliza",
+      "evidence": "2026-12-17-freedos-games.json",
+      "last_tested": "2026-12-17",
+      "source": "https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/games/eliza.zip",
+      "source_page": "https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/games/eliza/20250409.8/index.html",
+      "license": "Public Domain",
+      "archive_sha256": "cb1ddf8532becc8e7c2d1ba20cfaf3b75472c8ee9e69463729031044bf18439f"
+    },
+    {
+      "id": "freedos-ev4de",
+      "name": "EV4DE",
+      "version": "1.2a",
+      "status": "Broken",
+      "kind": "game",
+      "summary": "Stops at an OUT to VGA sequencer port 03C4h (opcode EE at 1970:7336), which dosrun does not emulate.",
+      "anchor": "ev4de",
+      "evidence": "2026-12-17-freedos-games.md",
+      "last_tested": "2026-12-17",
+      "source": "https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/games/ev4de.zip",
+      "source_page": "https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/games/ev4de/20250409.8/index.html",
+      "license": "GNU General Public License, Version 3",
+      "archive_sha256": "3a10c513af8f1c82fae73c5f9cd1d4d84594aec10aff4275253eeed133301f78"
     }
   ],
   "status_colors": {

@@ -23,6 +23,11 @@ recipe names in "source"; a self-extracting .exe zip works as "zip"). Version, l
 come from the package's APPINFO/*.LSM; the ManiOS status line comes from
 docs/compatibility/database.json, and only Working programs are accepted.
 
+A DOS recipe with "home": true (1.0.2) is for a program that opens its
+data files by bare name, so must start in its own directory: the package
+gets PKGHOME.COM (built by make from repo/pkghome/), its one command runs
+that, and an "env PKGRUN=PROGRAM" line names the program it starts there.
+
 The index OUT/index.txt is the format pkg (userland/bin/pkg.c) reads,
 signed with Ed25519 into OUT/index.sig (hex). OUT/index.json carries the
 same data for the website. KEYFILE holds the 32-byte seed in hex; it is
@@ -171,6 +176,22 @@ def build(recipe, downloads, out, db, origin_base):
             sys.exit(f"{name}: command {cmd}: 1-8 of a-z 0-9 _ -")
         if target.upper() not in {k.upper() for k in files}:
             sys.exit(f"{name}: command {cmd} runs {target}, which the package lacks")
+    cmds = dict(recipe["cmds"])
+    env = list(recipe.get("env", []))
+    if recipe.get("home"):
+        # The program opens its files by bare name: PKGHOME.COM starts it
+        # in the package's directory (repo/pkghome/pkghome.S).
+        if len(cmds) != 1:
+            sys.exit(f"{name}: \"home\" needs exactly one command")
+        if "PKGHOME.COM" in {k.upper() for k in files}:
+            sys.exit(f"{name}: the package already has a PKGHOME.COM")
+        stub = ROOT / "build/repo/PKGHOME.COM"
+        if not stub.is_file():
+            sys.exit(f"{name}: {stub} is missing: run make first")
+        files["PKGHOME.COM"] = stub.read_bytes()
+        (cmd, target), = cmds.items()
+        env.append("env PKGRUN=" + target.replace("/", "\\"))
+        cmds = {cmd: "PKGHOME.COM"}
     data = tar_of(files)
     stem = f"{name}-{re.sub(r'[^A-Za-z0-9._-]', '_', version)}"
     tar_name = f"pkgs/{stem}.tar"
@@ -197,8 +218,8 @@ def build(recipe, downloads, out, db, origin_base):
         "summary": one_line(recipe.get("summary") or info.get("description") or "", 190),
         "status": one_line(app["summary"], 190),
         "compat": recipe["compat"],
-        "cmds": recipe["cmds"],
-        "env": recipe.get("env", []),
+        "cmds": cmds,
+        "env": env,
         # Every DOS program runs through ManiDOS's dosrun.
         "requires": ["manidos"] + recipe.get("requires", []),
         "minos": recipe.get("minos", ""),

@@ -118,6 +118,21 @@ envpath NLSPATH=/n/ata0p1/manios/pkg/dos/tee/NLS
 `envpath` values become DOS paths; a launched program starts in the
 shell's current directory as its DOS drive and directory.
 
+A program that opens its data files by bare name (a game such as GNU
+Chess) has to start in its own directory instead. Its package carries
+`PKGHOME.COM` (1.0.2, [`repo/pkghome/`](../repo/pkghome/pkghome.S)), which
+the command runs: it changes to its own directory and starts the program
+the launcher's `env PKGRUN=` names there, passing the arguments on and
+returning its exit code. It is plain 8086 DOS code, so such packages
+work with any `dosrun` that has EXEC (0.26.0).
+
+```
+#!/bin/dosrun --launcher
+# pkg: gnuchess 4.0patch60
+program /n/ata0p1/manios/pkg/dos/gnuchess/PKGHOME.COM
+env PKGRUN=GNUCHESR.EXE
+```
+
 ## The repository format
 
 `index.txt` is ASCII, version line `manios-repo 1`, then one block per
@@ -159,7 +174,10 @@ of which upstream package, which commands, any environment, and the
 groups. A recipe with `"kind": "native"` is built from this tree's build
 output (`make` first): ManiOS components such as `manidos`, versioned as
 `VERSION`. `mkrepo.py` adds `requires manidos` to every DOS package and
-checks that every requirement and group member exists. Programs of their
+checks that every requirement and group member exists. A DOS recipe with
+`"home": true` (one command) gets `PKGHOME.COM` from the build
+(`make` first) and an `env PKGRUN=` line for its program, and one with
+`"minos"` is refused by an older `pkg` with a message. Programs of their
 own (edit, games) live in the separate `manios-apps` repository, with
 its own `packages.json`: `mkrepo.py --recipes repo/packages.json --recipes
 ../manios-apps/packages.json ...` makes one repository of both. Then

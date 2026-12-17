@@ -258,6 +258,25 @@ The console is the terminal `dosrun` runs on. Mode 13h (320x200, 256
 colours) is ManiOS's VGA mode 13h: the program's framebuffer at
 physical `0xA0000` is copied to ManiOS's screen as it runs.
 
+### Console lines (1.0.2)
+
+Reading the console through a handle (`INT 21h AH=3Fh` on standard
+input, when that is the console) works as DOS's CON device in cooked
+mode: the read waits for a whole line, Backspace edits it, and the
+program gets the line followed by CR LF, as many bytes as it asked for
+at a time. Keys typed on the PS/2 keyboard are echoed by `dosrun`; lines
+typed on the serial console have been edited and echoed by ManiOS's
+console already. Before 1.0.2 such a read returned the keys with a bare
+CR, and runtimes that read on after the CR for its LF -- Turbo Pascal's
+`readln`, Microsoft C's text-mode `stdin` -- stalled, then swallowed the
+first key of the next line: GNU Chess 4.0 took `e2e4` as `2e4`.
+
+`INT 21h AX=4401h` sets bit 5 (raw) of the console's device information
+(`4400h` reports it): raw reads return the keys as they come, without
+echo or editing, the way every console read did before. A redirected
+standard input is read as the file it is. Regression command:
+`python3 tests/dosrun_console_line_test.py`.
+
 ## What it does and doesn't do
 
 - **8086 with common 386 instructions.** `dosrun` is a 16-bit
