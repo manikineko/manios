@@ -2800,3 +2800,246 @@ Six user-listed COAST archives were tested. Full commands, archive hashes and li
 - **Test:** `dosrun C:/SLEEP.EXE 1` on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, launched through ManiDOS `dosrun`.
 - **Observed:** The documented one-second delay did not return to the shell within 15 seconds; no elapsed-delay result was verified.
 - **Status:** **Broken**. Evidence: [batch 191–200](2026-10-25-batch-191-200.md#sleep). Archive SHA-256: `779b6ccc08520ece4e19cb8a3c1c41d6fbd1e99df8f8196cbc4f5661e9c239cd`.
+
+
+## FreeDOS 1.4 batch, 2026-12-17 (ManiOS 1.0.1)
+
+### FreeDOS COMP
+
+- **Source and version:** [FreeDOS 1.4 package `comp` 1.04a](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/base/comp/20250409.8/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/base/comp.zip)).
+- **Listed license:** MIT license.
+- **Test:** `COMP A.TXT B.TXT`, then `COMP A.TXT C.TXT` (one byte changed) on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** `COMP A.TXT B.TXT` reports "Files compare OK."; for files that differ in one byte it lists offset 0009, 65 'e' against 58 'X', and "1 error(s)."
+- **Status:** **Working**. Evidence: [2026-12-17-freedos-batch.json](2026-12-17-freedos-batch.json). Archive SHA-256: `937035db6aa77f5ed412cc9fd6b0ab6309e639d67f475c05928f08dc910dd9e5`.
+
+### JWasm (16-bit JWASMR)
+
+- **Source and version:** [FreeDOS 1.4 package `jwasm` 2.18](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/devel/jwasm/20250301.0/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/devel/jwasm.zip)).
+- **Listed license:** Sybase Open Watcom Public License, Version 1.0.
+- **Test:** `JWASMR -mz HELLO.ASM`, then `HELLO.EXE` on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** JWASMR assembled a MASM small-model program with `-mz` (0 warnings, 0 errors) into an MZ executable, which prints its message when run.
+- **Status:** **Working**. Evidence: [2026-12-17-freedos-batch.json](2026-12-17-freedos-batch.json). Archive SHA-256: `71ed201142c1fdd6e4e25ea4670ed43ffa5f849bf4d9607906d5316bd533e3e7`.
+
+### Wolfware Assembler
+
+- **Source and version:** [FreeDOS 1.4 package `wasm` 223](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/devel/wasm/20250410.0/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/devel/wasm.zip)).
+- **Listed license:** MIT License.
+- **Test:** `WASM HELLO`, then `HELLO.COM` on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** `WASM HELLO` assembled HELLO.ASM into HELLO.COM, which prints its message when run.
+- **Status:** **Working**. Evidence: [2026-12-17-freedos-batch.json](2026-12-17-freedos-batch.json). Archive SHA-256: `310d9b28bec9d539ccae6d50379089ba0e6a574a400b0a1e862e4041832e2ffc`.
+
+### TinyASM
+
+- **Source and version:** [FreeDOS 1.4 package `tinyasm` 2020-11-27a](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/devel/tinyasm/20250410.1/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/devel/tinyasm.zip)).
+- **Listed license:** Simplified (2-Clause) BSD License.
+- **Test:** `TINYASM -f bin HELLO.ASM -o HELLO.COM`, then `HELLO.COM` on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** `TINYASM -f bin HELLO.ASM -o HELLO.COM` wrote the expected machine code, and the program prints its message. Hex numbers are written 0x21, not 21h.
+- **Status:** **Working**. Evidence: [2026-12-17-freedos-batch.json](2026-12-17-freedos-batch.json). Archive SHA-256: `7274ad15e3d5d06a4889123640cd947d66bf6cee29138505714ccf099afd4029`.
+
+### EXE2BIN
+
+- **Source and version:** [FreeDOS 1.4 package `exe2bin` 1.5a](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/base/exe2bin/20260218.6/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/base/exe2bin.zip)).
+- **Listed license:** Sybase Open Watcom Public License, Version 1.0.
+- **Test:** `EXE2BIN HELLO.EXE HELLO.COM`, then `HELLO.COM` on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** Converted a small MZ program (entry 0000:0100, no relocations) to a .COM file equal byte for byte to its image without the first 256 bytes; the .COM prints its message.
+- **Status:** **Working**. Evidence: [2026-12-17-freedos-batch.json](2026-12-17-freedos-batch.json). Archive SHA-256: `d7848a9bd26a717c88146e198b1dd173a6c9758221d72a5da2bd4c6c2151d511`.
+
+### FreeDOS SORT
+
+- **Source and version:** [FreeDOS 1.4 package `sort` 1.5.1a](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/base/sort/20260309.3/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/base/sort.zip)).
+- **Listed license:** GNU General Public License, Version 2.
+- **Test:** `SORT IN.TXT`, `SORT /R < IN.TXT`, `SORT /A IN.TXT > OUT.TXT` on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** Sorts four lines into order, and in reverse with /R from standard input. It first prints "Error reading NLS collate table" (dosrun has no country collating table); the result is right.
+- **Status:** **Working**. Evidence: [2026-12-17-freedos-batch.json](2026-12-17-freedos-batch.json). Archive SHA-256: `3c9ed55ef7425272c313431ac3e02605d1e9ce1ce1d8e32cefb575e36077d6cf`.
+
+### FreeDOS TREE
+
+- **Source and version:** [FreeDOS 1.4 package `tree` 3.7.3](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/base/tree/20260313.7/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/base/tree.zip)).
+- **Listed license:** GPL (using public domain findfile by Jeremy Davis and optional.
+- **Test:** `TREE 'C:\TOP' /F` on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** `TREE C:\TOP /F` draws the tree: X1.TXT, the SUB directory and the X2.TXT inside it, in that order.
+- **Status:** **Working**. Evidence: [2026-12-17-freedos-batch.json](2026-12-17-freedos-batch.json). Archive SHA-256: `a3d11398d116654df293eccf6fbbcf543c799bced21f8045056a28cecccfa10b`.
+
+### FreeDOS XCOPY
+
+- **Source and version:** [FreeDOS 1.4 package `xcopy` 1.8b](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/base/xcopy/20250321.2/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/base/xcopy.zip)).
+- **Listed license:** GNU General Public License, Version 2.
+- **Test:** `XCOPY SRC DST /S /I` on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** `XCOPY SRC DST /S /I` reported "2 file(s) copied"; the copied tree, with its subdirectory, matched byte for byte on the FAT16 image.
+- **Status:** **Working**. Evidence: [2026-12-17-freedos-batch.json](2026-12-17-freedos-batch.json). Archive SHA-256: `d075f4e59c3c7008c0f4d8c0c8b5b2dd06210e7c4e0b53eec646db66f7e5ddaf`.
+
+### FreeDOS CHOICE
+
+- **Source and version:** [FreeDOS 1.4 package `choice` 4.4a](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/base/choice/20260313.7/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/base/choice.zip)).
+- **Listed license:** GNU General Public License, Version 2.
+- **Test:** `CHOICE /C:YN Continue` (key n), `CHOICE /C:ABC Pick` (keys x, b) on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** `CHOICE /C:YN Continue` waits for a key and prints N for n; with /C:ABC it ignores x and takes b.
+- **Status:** **Working**. Evidence: [2026-12-17-freedos-batch.json](2026-12-17-freedos-batch.json). Archive SHA-256: `c64ce36b900feaf98741fb1e0a560106928926ab02e8158d403e5fee91edd8aa`.
+
+### PG (PaGer)
+
+- **Source and version:** [FreeDOS 1.4 package `pg` 1.16a](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/util/pg/20250410.0/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/util/pg.zip)).
+- **Listed license:** GNU General Public License, Version 2.
+- **Test:** `PG LONG.TXT`, Space, q on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** Shows an 80-line file a page at a time (lines 1 to 20 first, line 40 after Space) and quits on q.
+- **Status:** **Working**. Evidence: [2026-12-17-freedos-batch.json](2026-12-17-freedos-batch.json). Archive SHA-256: `2e8db4bf4e58b916ef39d71b582e7b09011031e367ec996228ce404262a99da7`.
+
+### FreeDOS REPLACE
+
+- **Source and version:** [FreeDOS 1.4 package `replace` 1.2a](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/base/replace/20250410.0/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/base/replace.zip)).
+- **Listed license:** GNU General Public License, Version 2.
+- **Test:** `REPLACE 'C:\SRC\*.TXT' 'C:\DST'`, then the same with /A on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** Replaced the older C:\DST\R1.TXT from C:\SRC, then with /A added R2.TXT, which DST lacked; both checked on the FAT16 image. Paths are written with backslashes.
+- **Status:** **Working**. Evidence: [2026-12-17-freedos-batch.json](2026-12-17-freedos-batch.json). Archive SHA-256: `968d11e2d9f303431b9c818b25bf527079a4952ebc1a03122defd6bf3b89f691`.
+
+### Frotz
+
+- **Source and version:** [FreeDOS 1.4 package `frotz` 2.43a](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/emulator/frotz/20250410.0/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/emulator/frotz.zip)).
+- **Listed license:** GNU General Public License, Version 2.
+- **Test:** `FROTZ ZORK1.Z3`, `open mailbox`, `read leaflet`, `quit`, y, a key on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** Plays Zork I (ZORK1.Z3): West of House, opening the mailbox and reading the leaflet; quit returns to ManiOS. The package has no story file of its own.
+- **Status:** **Working**. Evidence: [2026-12-17-freedos-batch.json](2026-12-17-freedos-batch.json). Archive SHA-256: `cb5fd3a059f8a45a95afcee2588eb94e9adefb1e1ce7a672a9c7a01bc566ae27`.
+
+### TDE (Thomson-Davis Editor)
+
+- **Source and version:** [FreeDOS 1.4 package `tde` 5.1w](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/edit/tde/20250410.1/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/edit/tde.zip)).
+- **Listed license:** Public Domain.
+- **Test:** `TDER NOTE.TXT`, typing, F4 on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** Opened NOTE.TXT, took typed text at the start of the line, and F4 saved and quit; the file on the FAT16 image is the edited text.
+- **Status:** **Working**. Evidence: [2026-12-17-freedos-batch.json](2026-12-17-freedos-batch.json). Archive SHA-256: `2ad14cab77709ddfb9a7d5511f2a64717ed370609585941481b648a579ea1679`.
+
+### FreeDOS Edit
+
+- **Source and version:** [FreeDOS 1.4 package `edit` 0.9b](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/base/edit/20250409.8/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/base/edit.zip)).
+- **Listed license:** GNU General Public License, Version 2.
+- **Test:** `EDIT NOTE.TXT`, typing, F10 Enter S, F10 Enter X on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** Opened NOTE.TXT, took typed text, saved with F10 > File > Save and quit with File > Exit; the file on the FAT16 image is the edited text.
+- **Status:** **Working**. Evidence: [2026-12-17-freedos-batch.json](2026-12-17-freedos-batch.json). Archive SHA-256: `6fc7bb68283f22387d0d5f310bf0cfc40af37324ad6bea7a574b57287bbb9841`.
+
+### FreeDOS DEBUG
+
+- **Source and version:** [FreeDOS 1.4 package `debug` 2.51](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/base/debug/20250621.0/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/base/debug.zip)).
+- **Listed license:** MIT License.
+- **Test:** `DEBUG`, `a 100`, four instructions, `g` on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** The A command assembles (`mov ah,2` to `int 20` at 1592:0100), but G stops: DEBUG saves registers with a 386 POPAD (operand-size prefix 66h), which dosrun does not run.
+- **Status:** **Partial**. Evidence: [2026-12-17-freedos-batch.md](2026-12-17-freedos-batch.md#freedos-debug). Archive SHA-256: `edece56e84709d23c745733bcd1fbd076b8a6ee2aea2e2bd814f9dd1ca9ca479`.
+
+### BLW-CBC
+
+- **Source and version:** [FreeDOS 1.4 package `blwcbc` 15c](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/util/blwcbc/20250410.0/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/util/blwcbc.zip)).
+- **Listed license:** Public Domain.
+- **Test:** `BLW-CBC E ManiOSKey SECRET.TXT`, then `BLW-CBC D ManiOSKey SECRET.BFC` on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** Encrypting SECRET.TXT writes SECRET.BFC (56 bytes). Decrypting restores the text but leaves 19 padding bytes after it: dosrun cannot shorten an open file.
+- **Status:** **Partial**. Evidence: [2026-12-17-freedos-batch.md](2026-12-17-freedos-batch.md#freedos-blwcbc). Archive SHA-256: `6d8944b5d1f94528922ae5c29f4955a620edf1e6940da1b1787e95b689049056`.
+
+### FreeDOS MOVE
+
+- **Source and version:** [FreeDOS 1.4 package `move` 3.5](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/base/move/20250410.0/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/base/move.zip)).
+- **Listed license:** GNU General Public License, Version 2.
+- **Test:** `MOVE MV1.TXT MVDEST`, `MOVE 'C:\MV1.TXT' 'C:\MVDEST'` on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** `MOVE MV1.TXT MVDEST` and `MOVE C:\MV1.TXT C:\MVDEST` both report "[Source path not found]" for a file that exists; nothing is moved.
+- **Status:** **Broken**. Evidence: [2026-12-17-freedos-batch.md](2026-12-17-freedos-batch.md#freedos-move). Archive SHA-256: `6b1a090f5257d6dde2fc5536b03222f9c538b2500dc66757f9c640e0fc877c03`.
+
+### File Slicer
+
+- **Source and version:** [FreeDOS 1.4 package `slicer` 0.24 (BETA)](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/archiver/slicer/20250602.6/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/archiver/slicer.zip)).
+- **Listed license:** Simplified (2-Clause) BSD License.
+- **Test:** `dosrun --env 'TEMP=C:\TMP' SLICER.EXE /f TEST /c SL1.TXT SL2.BIN` on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** Stops with "FATAL ERROR: TEMP directory required." although TEMP=C:\TMP is set (SvarCOM's SET shows it) and the directory exists.
+- **Status:** **Broken**. Evidence: [2026-12-17-freedos-batch.md](2026-12-17-freedos-batch.md#freedos-slicer). Archive SHA-256: `0ff910e09f402a388383d2276ccbc67062c8e627ed6a578492138a4574cf49c2`.
+
+### SvarCOM
+
+- **Source and version:** [FreeDOS 1.4 package `svarcom` 2025.1](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/util/svarcom/20250517.5/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/util/svarcom.zip)).
+- **Listed license:** MIT License.
+- **Test:** `COMMAND.COM /C SET`, `/C DIR SUBD`, `/C ECHO made by svarcom > SV.TXT` on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** `COMMAND.COM /C SET` and `/C ECHO` work, but `/C DIR` prints "Function number invalid", and output redirected with > also receives the screen's escape codes.
+- **Status:** **Partial**. Evidence: [2026-12-17-freedos-batch.md](2026-12-17-freedos-batch.md#freedos-svarcom). Archive SHA-256: `3a9aa7b35af34b6eba0a42781801ef3a673e255d0d809d3cb24bbfd10c2c6241`.
+
+### sudoku86
+
+- **Source and version:** [FreeDOS 1.4 package `sudoku86` 1.0.3a](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/games/sudoku86/20250410.1/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/games/sudoku86.zip)).
+- **Listed license:** Simplified (2-Clause) BSD License.
+- **Test:** `SUDOKU86.EXE` on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** Exits with "Error: no mouse detected!": dosrun has no mouse driver.
+- **Status:** **Unsupported**. Evidence: [2026-12-17-freedos-batch.md](2026-12-17-freedos-batch.md#freedos-sudoku86). Archive SHA-256: `12c13caecd098748f5a8ace6667bbcacc333da209a70f26e49504fd11cb21eb3`.
+
+### BlockDrop
+
+- **Source and version:** [FreeDOS 1.4 package `blkdrop` 0.2](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/games/blkdrop/20250911.0/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/games/blkdrop.zip)).
+- **Listed license:** BSD 3-Clause License.
+- **Test:** `BLKDROP.EXE` on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** Exits with "unable to find the mouse ... Fatal Error #243: mouse driver failure": dosrun has no mouse driver.
+- **Status:** **Unsupported**. Evidence: [2026-12-17-freedos-batch.md](2026-12-17-freedos-batch.md#freedos-blkdrop). Archive SHA-256: `af4670b67866db841292a8c52ba61334ea7745262e921f13ff814152d8387fcc`.
+
+### Vitetris (16-bit)
+
+- **Source and version:** [FreeDOS 1.4 package `vitetris` 0.55a](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/games/vitetris/20250410.1/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/games/vitetris.zip)).
+- **Listed license:** Simplified (2-Clause) BSD License.
+- **Test:** `TETRIS16.EXE` on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** TETRIS16.EXE draws with ANSI escape sequences, which dosrun shows as text: it has no ANSI.SYS.
+- **Status:** **Unsupported**. Evidence: [2026-12-17-freedos-batch.md](2026-12-17-freedos-batch.md#freedos-vitetris). Archive SHA-256: `53a0be1c42ae9f2cb3e501d9cbf5e4b9d1d829b934966e2ca0d6ab0486dd7843`.
+
+### Senet
+
+- **Source and version:** [FreeDOS 1.4 package `senet` 1.0a](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/games/senet/20250410.1/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/games/senet.zip)).
+- **Listed license:** GNU General Public License, Version 2.
+- **Test:** `SENET.EXE` on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** Stops at an IN from VGA port 03CDh (opcode EC at 1010:6E66), which dosrun does not emulate.
+- **Status:** **Broken**. Evidence: [2026-12-17-freedos-batch.md](2026-12-17-freedos-batch.md#freedos-senet). Archive SHA-256: `c672da413252e356341832519423c1e5efe16a6d79097dfc77d0c5ac78618100`.
+
+### DOS Defender
+
+- **Source and version:** [FreeDOS 1.4 package `dosdef` 1.1.0](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/games/dosdef/20250409.8/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/games/dosdef.zip)).
+- **Listed license:** Unlicense (Public Domain).
+- **Test:** `DOSDEF.COM` on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** Its first instruction is a 386 call with an operand-size prefix (66h), which dosrun does not run.
+- **Status:** **Unsupported**. Evidence: [2026-12-17-freedos-batch.md](2026-12-17-freedos-batch.md#freedos-dosdef). Archive SHA-256: `25cf5805ef369dc0297a9e27dca6d23b89a29c2a2a004f530968b76b6c95d3da`.
+
+### Floppy Bird
+
+- **Source and version:** [FreeDOS 1.4 package `flpybird` 1.0a](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/games/flpybird/20250409.9/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/games/flpybird.zip)).
+- **Listed license:** MIT License.
+- **Test:** `FLPYBIRD.COM`, Space, Esc, q, F10 on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** Draws and animates the game in VGA mode 13h, but neither PS/2 nor serial keys reach it, so it cannot be played or left (^C ends it).
+- **Status:** **Partial**. Evidence: [2026-12-17-freedos-batch.md](2026-12-17-freedos-batch.md#freedos-flpybird). Archive SHA-256: `a6f5c0c1bf5aa1746c9a335714c58835d4ce1ed90caa8de9072d9fb7f1d08ac9`.
+
+### INVADERS
+
+- **Source and version:** [FreeDOS 1.4 package `psrinvad` 1.1l](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/games/psrinvad/20250410.0/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/games/psrinvad.zip)).
+- **Listed license:** Open Source.
+- **Test:** `INVADERS.COM`, Enter, Space, Esc on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** Draws the title and scoring screens in VGA mode 13h, but neither PS/2 nor serial keys start the game or leave it (^C ends it).
+- **Status:** **Partial**. Evidence: [2026-12-17-freedos-batch.md](2026-12-17-freedos-batch.md#freedos-psrinvad). Archive SHA-256: `ae391d32165e83625da8fbed772d1571269399e62116da30a55ee0207a922818`.
+
+### Smiley
+
+- **Source and version:** [FreeDOS 1.4 package `smiley` 2021-11-10 alpha](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/games/smiley/20250410.1/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/games/smiley.zip)).
+- **Listed license:** BSD 3-Clause License.
+- **Test:** `SMILEY.EXE`, arrows, Esc, q on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** Draws the playing field in VGA mode 13h, but neither PS/2 nor serial keys reach it (^C ends it).
+- **Status:** **Partial**. Evidence: [2026-12-17-freedos-batch.md](2026-12-17-freedos-batch.md#freedos-smiley). Archive SHA-256: `9e04025ff1f71cdd32426212cd5b1d292ecad4d72dd1b78aa2fc7a4d773dd617`.
+
+### zmiy
+
+- **Source and version:** [FreeDOS 1.4 package `zmiy` 0.85.2a](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/games/zmiy/20250410.1/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/games/zmiy.zip)).
+- **Listed license:** Simplified (2-Clause) BSD License.
+- **Test:** `ZMIY.EXE`, arrows, Esc, y on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** Draws the snake field (score, level, speed) and quits on Esc then Y; steering the snake was not verified.
+- **Status:** **Partial**. Evidence: [2026-12-17-freedos-batch.md](2026-12-17-freedos-batch.md#freedos-zmiy). Archive SHA-256: `bcfa0602568678a5180787ac19b064e62d131fc586fe67af9b567dddd0f4c464`.
+
+### Hangman
+
+- **Source and version:** [FreeDOS 1.4 package `hangman` 1.05b](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/games/hangman/20250409.9/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/games/hangman.zip)).
+- **Listed license:** GNU General Public License, Version 2.
+- **Test:** `HANGMAN.EXE`, Enter, letters on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** The menu draws, but Enter over PS/2 or serial does not start a game.
+- **Status:** **Partial**. Evidence: [2026-12-17-freedos-batch.md](2026-12-17-freedos-batch.md#freedos-hangman). Archive SHA-256: `664edb2c219400ecbd104f08e0393112ddf638901a3efc24c0bec061d2422c1d`.
+
+### Four in a row
+
+- **Source and version:** [FreeDOS 1.4 package `row4` 2023-08-15](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/html/en/games/row4/20250410.0/index.html) ([archive](https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/games/row4.zip)).
+- **Listed license:** GNU Affero General Public License, version 3 or later.
+- **Test:** `ROW4T.COM`, 1, 4, q on a fresh disposable FAT16 image under QEMU i386, 486 CPU, 64 MiB RAM, ManiOS 1.0.1, launched through `dosrun`.
+- **Observed:** The menu draws and Q quits; starting a game with 1 was not verified.
+- **Status:** **Partial**. Evidence: [2026-12-17-freedos-batch.md](2026-12-17-freedos-batch.md#freedos-row4). Archive SHA-256: `594d64331b18234dd5b09c4698dc543e2841565b4cf973784157eaf6830264c8`.

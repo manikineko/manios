@@ -475,6 +475,214 @@
         "share/netsurf/user.css": "build/bootfs/share/netsurf/user.css",
         "share/netsurf/Messages": "build/bootfs/share/netsurf/Messages"
       }
+    },
+    {
+      "name": "comp",
+      "zip": "comp.zip",
+      "origin": "base/comp.zip",
+      "compat": "freedos-comp",
+      "files": {
+        "BIN/": "",
+        "DOC/COMP/": "DOC/"
+      },
+      "cmds": {
+        "comp": "COMP.COM"
+      }
+    },
+    {
+      "name": "jwasm",
+      "zip": "jwasm.zip",
+      "origin": "devel/jwasm.zip",
+      "compat": "freedos-jwasm",
+      "files": {
+        "DEVEL/JWASM/JWasmr.exe": "JWASMR.EXE",
+        "DEVEL/JWASM/License.txt": "LICENSE.TXT",
+        "DEVEL/JWASM/Readme.txt": "README.TXT",
+        "DEVEL/JWASM/History.txt": "HISTORY.TXT"
+      },
+      "cmds": {
+        "jwasm": "JWASMR.EXE"
+      }
+    },
+    {
+      "name": "wasm",
+      "zip": "wasm.zip",
+      "origin": "devel/wasm.zip",
+      "compat": "freedos-wasm",
+      "files": {
+        "DEVEL/wasm/WASM.COM": "WASM.COM",
+        "DEVEL/wasm/WASM.TXT": "WASM.TXT",
+        "DEVEL/wasm/LICENSE.TXT": "LICENSE.TXT",
+        "DEVEL/wasm/README.TXT": "README.TXT",
+        "DEVEL/wasm/LIBRARY/": "LIBRARY/"
+      },
+      "cmds": {
+        "wasm": "WASM.COM"
+      }
+    },
+    {
+      "name": "tinyasm",
+      "zip": "tinyasm.zip",
+      "origin": "devel/tinyasm.zip",
+      "compat": "freedos-tinyasm",
+      "files": {
+        "DEVEL/TINYASM/TINYASM.EXE": "TINYASM.EXE",
+        "DEVEL/TINYASM/LICENSE": "LICENSE",
+        "DEVEL/TINYASM/README": "README"
+      },
+      "cmds": {
+        "tinyasm": "TINYASM.EXE"
+      }
+    },
+    {
+      "name": "exe2bin",
+      "zip": "exe2bin.zip",
+      "origin": "base/exe2bin.zip",
+      "compat": "freedos-exe2bin",
+      "files": {
+        "BIN/": "",
+        "DOC/EXE2BIN/": "DOC/"
+      },
+      "cmds": {
+        "exe2bin": "EXE2BIN.COM"
+      }
+    },
+    {
+      "name": "dsort",
+      "zip": "sort.zip",
+      "origin": "base/sort.zip",
+      "compat": "freedos-sort",
+      "files": {
+        "BIN/": "",
+        "NLS/": "NLS/",
+        "DOC/SORT/": "DOC/"
+      },
+      "cmds": {
+        "dsort": "SORT.EXE"
+      },
+      "env": [
+        "env LANG=EN",
+        "envpath NLSPATH=NLS"
+      ]
+    },
+    {
+      "name": "dtree",
+      "zip": "tree.zip",
+      "origin": "base/tree.zip",
+      "compat": "freedos-tree",
+      "files": {
+        "BIN/": "",
+        "NLS/": "NLS/",
+        "DOC/TREE/": "DOC/"
+      },
+      "cmds": {
+        "dtree": "TREE.COM"
+      },
+      "env": [
+        "env LANG=EN",
+        "envpath NLSPATH=NLS"
+      ]
+    },
+    {
+      "name": "xcopy",
+      "zip": "xcopy.zip",
+      "origin": "base/xcopy.zip",
+      "compat": "freedos-xcopy",
+      "files": {
+        "BIN/": "",
+        "NLS/": "NLS/",
+        "DOC/XCOPY/": "DOC/"
+      },
+      "cmds": {
+        "xcopy": "XCOPY.EXE"
+      },
+      "env": [
+        "env LANG=EN",
+        "envpath NLSPATH=NLS"
+      ]
+    },
+    {
+      "name": "choice",
+      "zip": "choice.zip",
+      "origin": "base/choice.zip",
+      "compat": "freedos-choice",
+      "files": {
+        "BIN/CHOICE.EXE": "CHOICE.EXE",
+        "NLS/": "NLS/",
+        "DOC/CHOICE/": "DOC/"
+      },
+      "cmds": {
+        "choice": "CHOICE.EXE"
+      },
+      "env": [
+        "env LANG=EN",
+        "envpath NLSPATH=NLS"
+      ]
+    },
+    {
+      "name": "pg",
+      "zip": "pg.zip",
+      "origin": "util/pg.zip",
+      "compat": "freedos-pg",
+      "files": {
+        "BIN/": "",
+        "DOC/PG/": "DOC/"
+      },
+      "cmds": {
+        "pg": "PG.EXE"
+      }
+    },
+    {
+      "name": "replace",
+      "zip": "replace.zip",
+      "origin": "base/replace.zip",
+      "compat": "freedos-replace",
+      "files": {
+        "BIN/": "",
+        "DOC/REPLACE/": "DOC/"
+      },
+      "cmds": {
+        "replace": "REPLACE.EXE"
+      }
+    },
+    {
+      "name": "frotz",
+      "zip": "frotz.zip",
+      "origin": "emulator/frotz.zip",
+      "compat": "freedos-frotz",
+      "files": {
+        "GAMES/FROTZ/": ""
+      },
+      "cmds": {
+        "frotz": "FROTZ.EXE"
+      }
+    },
+    {
+      "name": "tde",
+      "zip": "tde.zip",
+      "origin": "edit/tde.zip",
+      "compat": "freedos-tde",
+      "files": {
+        "BIN/TDER.EXE": "TDER.EXE",
+        "BIN/CONFIG/": "CONFIG/",
+        "DOC/TDE/": "DOC/"
+      },
+      "cmds": {
+        "tde": "TDER.EXE"
+      }
+    },
+    {
+      "name": "dedit",
+      "zip": "edit.zip",
+      "origin": "base/edit.zip",
+      "compat": "freedos-edit",
+      "files": {
+        "BIN/": "",
+        "DOC/EDIT/": "DOC/"
+      },
+      "cmds": {
+        "dedit": "EDIT.EXE"
+      }
     }
   ],
   "groups": {
@@ -500,7 +708,25 @@
       "touch",
       "unzip",
       "xdel",
-      "zoo"
+      "zoo",
+      "comp",
+      "choice",
+      "pg",
+      "replace",
+      "xcopy",
+      "dsort",
+      "dtree",
+      "dedit",
+      "tde"
+    ],
+    "dos-dev": [
+      "jwasm",
+      "wasm",
+      "tinyasm",
+      "exe2bin"
+    ],
+    "dos-games": [
+      "frotz"
     ]
   }
 }
