@@ -244,6 +244,8 @@ Root password and `sudo`, the **Software** and **Install ManiOS** apps, `osupdat
 `shutdown`: see [`docs/releases/1.0.0-preview.md`](docs/releases/1.0.0-preview.md).
 1.0.1 adds Wi-Fi (Intel 2200BG/2915ABG) and an installer that finishes the
 system during the install: see [`docs/releases/1.0.1.md`](docs/releases/1.0.1.md).
+1.0.2 gives DOS programs typed lines as DOS does, and adds GNU Chess and Eliza
+to the repository: see [`docs/releases/1.0.2.md`](docs/releases/1.0.2.md).
 
 ## Read next
 

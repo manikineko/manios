@@ -413,7 +413,7 @@
     },
     {
       "name": "manide",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "kind": "native",
       "title": "ManiDE: the ManiOS desktop",
       "summary": "The tiling desktop (manide) and its programs: terminal, files, calculator, clock, paint, viewer and more. Systems with ManiDE built in have it already.",
