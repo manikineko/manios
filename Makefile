@@ -37,6 +37,10 @@ BOOT_CFLAGS := -std=gnu11 -ffreestanding -Os -Wall -Wextra -fno-pic \
                -fno-asynchronous-unwind-tables $(ARCHFLAGS) -Iboot -DMANIOS_VERSION='"$(VERSION)"'
 MBR := $(BUILD)/boot/mbr.bin
 CDBOOT := $(BUILD)/boot/cdboot.bin
+# PKGHOME.COM (1.0.2): the starter tools/mkrepo.py puts in a DOS package
+# whose program must run in its own directory (repo/pkghome/pkghome.S).
+# Defined here, before all: and test: name it.
+PKGHOME := $(BUILD)/repo/PKGHOME.COM
 STAGE2 := $(BUILD)/boot/stage2.bin
 BOOTAREA := $(BUILD)/manios.bin
 # What the CD boots with (the prompt at boot still lets you change it): a real
@@ -352,10 +356,7 @@ $(CDBOOT): $(BUILD)/boot/cdboot.o boot/sector.ld
 	$(LD) -nostdlib -T boot/sector.ld -o $@ $<
 	@test $$(stat -c %s $@) -eq 2048 || { echo "$@: not 2048 bytes"; rm -f $@; exit 1; }
 
-# PKGHOME.COM (1.0.2): the starter tools/mkrepo.py puts in a DOS package
-# whose program must run in its own directory (repo/pkghome/pkghome.S).
-PKGHOME := $(BUILD)/repo/PKGHOME.COM
-
+# PKGHOME.COM (1.0.2, repo/pkghome/pkghome.S): see PKGHOME above.
 $(BUILD)/repo/pkghome.o: repo/pkghome/pkghome.S
 	@mkdir -p $(dir $@)
 	$(CC) $(BOOT_CFLAGS) -c $< -o $@
