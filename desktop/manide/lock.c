@@ -29,6 +29,8 @@ static struct gfx_canvas *wp_thumbs[WP_COUNT];
 
 static const char *const TAB_NAMES[SET_TABS] = { "Appearance", "Sound", "Network", "Security", "System" };
 
+static const char *const LOCK_THEME_NAMES[LOCK_COUNT] = { "Classic", "Frosted", "Magazine" };
+
 struct wifi_entry {
 	char ssid[33];
 	bool secure;
@@ -276,6 +278,11 @@ static void apply_cfg_file(const char *path)
 			if (a >= 0 && a < ACC_COUNT) {
 				D.accent_choice = a;
 			}
+		} else if (!strncmp(line, "lock_theme=", 11)) {
+			int t = atoi(line + 11);
+			if (t >= 0 && t < LOCK_COUNT) {
+				D.lock_theme = t;
+			}
 		} else if (!strncmp(line, "sound=", 6)) {
 			D.sound_enabled = atoi(line + 6) != 0;
 		} else if (!strncmp(line, "lock_on_start=", 14)) {
@@ -308,6 +315,7 @@ void config_load(void)
 	auth_hash_password("manios", D.lock_hash); /* until one is set: "manios" */
 	D.wp_choice = WP_CAT;
 	D.accent_choice = ACC_CYAN;
+	D.lock_theme = LOCK_CLASSIC;
 	D.sound_enabled = true;
 	D.lock_on_start = false;
 	apply_cfg_file("/boot/etc/manide.cfg");
@@ -344,9 +352,10 @@ static void config_save(void)
 		if (fd >= 0) {
 			char out[400];
 			int len = snprintf(out, sizeof(out),
-			                   "passhash=%s\nwallpaper=%s\naccent=%d\nsound=%d\n"
+			                   "passhash=%s\nwallpaper=%s\naccent=%d\nlock_theme=%d\nsound=%d\n"
 			                   "lock_on_start=%d\nlayout=%d\nresolution=%dx%d\n",
 			                   D.lock_hash, WP_KEYS[D.wp_choice], D.accent_choice,
+			                   D.lock_theme,
 			                   D.sound_enabled ? 1 : 0, D.lock_on_start ? 1 : 0,
 			                   (int)D.wss[D.ws].layout, D.width, D.height);
 			if (len > 0) {
@@ -509,7 +518,12 @@ void lock_key(int key)
 
 void lock_click(int x, int y)
 {
-	if (gfx_contains(lock_btn_rect(), x, y)) {
+	struct gfx_rect btn = lock_btn_rect();
+	if (D.lock_theme == LOCK_MAGAZINE) {
+		btn = (struct gfx_rect){ lock_card_rect().x + lock_card_rect().w / 2 - 36,
+		                         lock_card_rect().y + lock_card_rect().h - 34, 72, 26 };
+	}
+	if (gfx_contains(btn, x, y)) {
 		lock_submit();
 	}
 }
@@ -522,17 +536,48 @@ void draw_lock(struct gfx_canvas *c)
 	int y0 = clip.y < 0 ? 0 : clip.y;
 	int x1 = clip.x + clip.w > w ? w : clip.x + clip.w;
 	int y1 = clip.y + clip.h > h ? h : clip.y + clip.h;
-	int denom = (w > 1 ? w - 1 : 1) + (h > 1 ? h - 1 : 1);
-	for (int y = y0; y < y1; y++) {
-		uint32_t *row = c->pixels + (size_t)y * (size_t)w;
-		for (int x = x0; x < x1; x++) {
-			int t = ((w - 1 - x) * 180 + y * 255) / denom;
-			if (t < 0) t = 0;
-			if (t > 255) t = 255;
-			int r = 0x52 + (0x8A - 0x52) * t / 255;
-			int g = 0x7E + (0xB0 - 0x7E) * t / 255;
-			int b = 0xC2 + (0xE0 - 0xC2) * t / 255;
-			row[x] = GFX_RGB(r, g, b);
+
+	/* Background by theme. */
+	if (D.lock_theme == LOCK_FROSTED && D.wallpaper) {
+		gfx_blit(c, 0, 0, D.wallpaper, (struct gfx_rect){ 0, 0, w, h });
+		/* Dim the wallpaper behind the lock. */
+		for (int y = y0; y < y1; y++) {
+			uint32_t *row = c->pixels + (size_t)y * (size_t)w;
+			for (int x = x0; x < x1; x++) {
+				uint32_t p = row[x];
+				uint8_t r = GFX_R(p) / 2, g = GFX_G(p) / 2, b = GFX_B(p) / 2;
+				row[x] = GFX_RGBA(r, g, b, 255);
+			}
+		}
+	} else if (D.lock_theme == LOCK_MAGAZINE) {
+		/* Magazine: dark background, large clock centered. */
+		int denom = (w > 1 ? w - 1 : 1) + (h > 1 ? h - 1 : 1);
+		for (int y = y0; y < y1; y++) {
+			uint32_t *row = c->pixels + (size_t)y * (size_t)w;
+			for (int x = x0; x < x1; x++) {
+				int t = ((w - 1 - x) * 120 + y * 180) / denom;
+				if (t < 0) t = 0;
+				if (t > 255) t = 255;
+				int r = 0x0A + (0x1A - 0x0A) * t / 255;
+				int g = 0x0D + (0x1F - 0x0D) * t / 255;
+				int b = 0x12 + (0x2A - 0x12) * t / 255;
+				row[x] = GFX_RGB(r, g, b);
+			}
+		}
+	} else {
+		/* Classic: calm sky-blue gradient. */
+		int denom = (w > 1 ? w - 1 : 1) + (h > 1 ? h - 1 : 1);
+		for (int y = y0; y < y1; y++) {
+			uint32_t *row = c->pixels + (size_t)y * (size_t)w;
+			for (int x = x0; x < x1; x++) {
+				int t = ((w - 1 - x) * 180 + y * 255) / denom;
+				if (t < 0) t = 0;
+				if (t > 255) t = 255;
+				int r = 0x52 + (0x8A - 0x52) * t / 255;
+				int g = 0x7E + (0xB0 - 0x7E) * t / 255;
+				int b = 0xC2 + (0xE0 - 0xC2) * t / 255;
+				row[x] = GFX_RGB(r, g, b);
+			}
 		}
 	}
 
@@ -550,16 +595,39 @@ void draw_lock(struct gfx_canvas *c)
 	snprintf(date, sizeof(date), "%s, %d %s",
 	         WEEKDAYS[wday], day, MONTHS[(month >= 1 && month <= 12) ? month - 1 : 0]);
 
-	int cx = D.width * 7 / 100;
-	int cy = D.height * 12 / 100;
-	ui_text(c, &ui_font_clock, cx + 2, cy + 2, hhmm, GFX_RGBA(0x4A, 0x35, 0xA8, 70));
-	ui_text(c, &ui_font_clock, cx, cy, hhmm, GFX_RGB(0x6E, 0x56, 0xD8));
-	int dy = cy + ui_font_clock.line_h + 4;
-	ui_text(c, &ui_font_20, cx + 2, dy, date, GFX_RGBA(255, 255, 255, 240));
+	if (D.lock_theme == LOCK_MAGAZINE) {
+		/* Magazine: large centered clock. */
+		int cw = ui_text_width(&ui_font_clock, hhmm);
+		int cx = (w - cw) / 2;
+		int cy = h / 3;
+		ui_text(c, &ui_font_clock, cx + 3, cy + 3, hhmm, GFX_RGBA(0x00, 0x00, 0x00, 120));
+		ui_text(c, &ui_font_clock, cx, cy, hhmm, C_TEXT);
+		int dw = ui_text_width(&ui_font_20, date);
+		int dx = (w - dw) / 2;
+		int dy = cy + ui_font_clock.line_h + 16;
+		ui_text(c, &ui_font_20, dx + 2, dy + 2, date, GFX_RGBA(0x00, 0x00, 0x00, 100));
+		ui_text(c, &ui_font_20, dx, dy, date, C_DIM);
+	} else {
+		/* Classic / Frosted: clock top-left. */
+		int cx = D.width * 7 / 100;
+		int cy = D.height * 12 / 100;
+		ui_text(c, &ui_font_clock, cx + 2, cy + 2, hhmm, GFX_RGBA(0x4A, 0x35, 0xA8, 70));
+		ui_text(c, &ui_font_clock, cx, cy, hhmm, GFX_RGB(0x6E, 0x56, 0xD8));
+		int dy = cy + ui_font_clock.line_h + 4;
+		ui_text(c, &ui_font_20, cx + 2, dy, date, GFX_RGBA(255, 255, 255, 240));
+	}
 
+	/* Password card. */
 	struct gfx_rect card = lock_card_rect();
+	if (D.lock_theme == LOCK_MAGAZINE) {
+		card.y = h * 60 / 100;
+		if (card.y + card.h + 20 > h) {
+			card.y = h - card.h - 20;
+		}
+		card.x = (w - card.w) / 2;
+	}
 	aero_shadow(c, card);
-	aero_glass(c, card, theme_glass_top(true), theme_glass_bot(true), 48);
+	aero_glass(c, card, GLASS_FROST_TOP, GLASS_FROST_BOT, 48);
 	gfx_outline(c, card, theme_rim());
 	ui_text(c, &ui_font_12, card.x + 14, card.y + 10, "ManiOS Locked", C_TEXT);
 	ui_text(c, &ui_font_12, card.x + 14, card.y + 27,
@@ -585,6 +653,9 @@ void draw_lock(struct gfx_canvas *c)
 		ui_text(c, &ui_font_12, card.x + 14, card.y + card.h - 28, D.lock_error, C_ACCENT);
 	}
 	struct gfx_rect btn = lock_btn_rect();
+	if (D.lock_theme == LOCK_MAGAZINE) {
+		btn = (struct gfx_rect){ card.x + card.w / 2 - 36, card.y + card.h - 34, 72, 26 };
+	}
 	aero_glass(c, btn, GFX_RGBA(0x4E, 0xD8, 0xEC, 245), GFX_RGBA(0x28, 0x9C, 0xB8, 250), 80);
 	gfx_outline(c, btn, GFX_RGBA(0xB8, 0xF4, 0xFF, 180));
 	int bw = ui_text_width(&ui_font_12, "Unlock");
@@ -728,10 +799,16 @@ static struct gfx_rect set_autolock_rect(void)
 	return (struct gfx_rect){ r.x + r.w - 92, r.y + 74, 92, 24 };
 }
 
+static struct gfx_rect set_lock_theme_rect(void)
+{
+	struct gfx_rect r = set_body_rect();
+	return (struct gfx_rect){ r.x, r.y + 112, r.w - 140, 26 };
+}
+
 static struct gfx_rect set_locknow_rect(void)
 {
 	struct gfx_rect r = set_body_rect();
-	return (struct gfx_rect){ r.x, r.y + 126, 136, 28 };
+	return (struct gfx_rect){ r.x, r.y + 146, 136, 28 };
 }
 
 /* System tab rects */
@@ -1067,6 +1144,12 @@ void settings_click(int x, int y)
 			strlcpy(D.set_status, D.lock_on_start ? "Will lock on ManiDE start" : "Start unlocked",
 			        sizeof(D.set_status));
 			damage_settings();
+		} else if (gfx_contains(set_lock_theme_rect(), x, y)) {
+			D.lock_theme = (D.lock_theme + 1) % LOCK_COUNT;
+			config_save();
+			snprintf(D.set_status, sizeof(D.set_status), "Lock theme: %s", LOCK_THEME_NAMES[D.lock_theme]);
+			play_sound("notify.wav");
+			damage_settings();
 		} else if (gfx_contains(set_locknow_rect(), x, y)) {
 			lock_open();
 		}
@@ -1370,9 +1453,13 @@ static void draw_tab_security(struct gfx_canvas *c, struct gfx_rect r)
 	ui_text(c, &ui_font_12, r.x, r.y + 78, "Require password on startup", C_TEXT);
 	draw_pill_btn(c, set_autolock_rect(), D.lock_on_start ? "On" : "Off", D.lock_on_start, false);
 
-	gfx_hline(c, r.x, r.y + 112, r.w, GFX_RGBA(255, 255, 255, 40));
+	ui_text(c, &ui_font_12, r.x, r.y + 102, "Lock screen theme", C_TEXT);
+	draw_pill_btn(c, set_lock_theme_rect(), LOCK_THEME_NAMES[D.lock_theme],
+	              false, false);
+
+	gfx_hline(c, r.x, r.y + 136, r.w, GFX_RGBA(255, 255, 255, 40));
 	draw_pill_btn(c, set_locknow_rect(), "Lock Screen Now", false, false);
-	ui_text(c, &ui_font_12, r.x + 148, r.y + 132, "Shortcut: Alt+Shift+L", C_DIM);
+	ui_text(c, &ui_font_12, r.x + 148, r.y + 166, "Shortcut: Alt+Shift+L", C_DIM);
 }
 
 static void draw_tab_system(struct gfx_canvas *c, struct gfx_rect r)

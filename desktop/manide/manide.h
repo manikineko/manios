@@ -41,22 +41,27 @@ enum md_icon {
 
 enum wallpaper_choice { WP_CAT, WP_HILL, WP_NONE, WP_COUNT };
 enum accent_choice { ACC_CYAN, ACC_BLUE, ACC_VIOLET, ACC_EMERALD, ACC_AMBER, ACC_COUNT };
+enum lock_theme { LOCK_CLASSIC, LOCK_FROSTED, LOCK_MAGAZINE, LOCK_COUNT };
 enum settings_tab { SET_APPEARANCE, SET_SOUND, SET_NETWORK, SET_SECURITY, SET_SYSTEM, SET_TABS };
 
-/* The palette (DESIGN.md §6): dark, cyan for the focus, amber, the
- * ManiOS mark, for what is current. */
-#define C_DESK      GFX_RGB(0x0A, 0x0D, 0x12)
-#define C_BAR       GFX_RGB(0x12, 0x16, 0x1E)
-#define C_PANE      GFX_RGB(0x0F, 0x13, 0x19)
-#define C_HEAD      GFX_RGB(0x17, 0x1C, 0x25)
-#define C_EDGE      GFX_RGB(0x2A, 0x31, 0x3C)
-#define C_FOCUS     GFX_RGB(0x3F, 0xC8, 0xD8)
-#define C_ACCENT    GFX_RGB(0xE0, 0x7A, 0x2E)
-#define C_TEXT      GFX_RGB(0xD8, 0xDE, 0xE9)
-#define C_DIM       GFX_RGB(0x6B, 0x74, 0x83)
-#define C_DARK      GFX_RGB(0x10, 0x12, 0x16)
+/* The palette (DESIGN.md §6): frosted glass, dark desk, cyan focus,
+ * amber accent, ManiOS warm mark for what is current. */
+#define C_DESK      GFX_RGB(0x08, 0x0A, 0x0E)
+#define C_BAR       GFX_RGB(0x0E, 0x12, 0x1A)
+#define C_PANE      GFX_RGB(0x0B, 0x0E, 0x14)
+#define C_HEAD      GFX_RGB(0x10, 0x15, 0x1D)
+#define C_EDGE      GFX_RGB(0x22, 0x2B, 0x36)
+#define C_FOCUS     GFX_RGB(0x4E, 0xD8, 0xEC)
+#define C_ACCENT    GFX_RGB(0xF0, 0x9A, 0x3E)
+#define C_TEXT      GFX_RGB(0xE8, 0xEC, 0xF2)
+#define C_DIM       GFX_RGB(0x8A, 0x94, 0xA2)
+#define C_DARK      GFX_RGB(0x0A, 0x0D, 0x12)
 #define C_GREEN     GFX_RGB(0x8F, 0xC8, 0x6A)
-#define C_MENU      GFX_RGB(0x1A, 0x20, 0x2A)
+#define C_MENU      GFX_RGB(0x14, 0x1A, 0x22)
+/* Frosted glass layer tints (used by aero_glass in lock.c / draw.c). */
+#define GLASS_FROST_TOP   GFX_RGBA(0x10, 0x1A, 0x26, 200)
+#define GLASS_FROST_BOT   GFX_RGBA(0x08, 0x0E, 0x16, 210)
+#define GLASS_FROST_RIM   GFX_RGBA(0x6E, 0xA8, 0xB8, 140)
 
 enum layout { LAYOUT_GRID, LAYOUT_TALL, LAYOUT_MONO, LAYOUTS };
 
@@ -124,6 +129,7 @@ struct desktop {
 
 	int wp_choice;
 	int accent_choice;
+	int lock_theme;       /* lock screen theme: LOCK_CLASSIC, LOCK_FROSTED, LOCK_MAGAZINE */
 	int cfg_width, cfg_height;
 	bool sound_enabled;
 	bool lock_on_start;
