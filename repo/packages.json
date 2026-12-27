@@ -1,0 +1,766 @@
+{
+  "comment": "Recipes for the ManiOS package repository (tools/mkrepo.py). Native packages (kind native) are built from this tree; every DOS package requires manidos. groups name sets of packages (pkg install @NAME). Each DOS package is built from an unmodified FreeDOS package zip; the zip itself is published beside it as the corresponding source. Only programs that are Working in docs/compatibility/database.json and whose licence allows redistribution are listed. Commands that would clash with a built-in /bin program get a 'd' prefix. UnZip is Info-ZIP's own 16-bit DOS build (FreeDOS 1.4 ships the 32-bit DJGPP one, which needs DPMI), published with the Info-ZIP source archive. Programs of their own (edit, games) are in the separate manios-apps repository, with its own packages.json.",
+  "origin_base": "https://ftp.icm.edu.pl/pub/msdos/freedos/repositories/1.4/",
+  "packages": [
+    {
+      "name": "arj",
+      "zip": "arj.zip",
+      "origin": "archiver/arj.zip",
+      "compat": "marathon-arj",
+      "files": {
+        "BIN/": "",
+        "DOC/ARJ/": "DOC/"
+      },
+      "skip": [
+        "BIN/REARJ.CFG"
+      ],
+      "cmds": {
+        "arj": "ARJ.EXE"
+      }
+    },
+    {
+      "name": "attrib",
+      "zip": "attrib.zip",
+      "origin": "base/attrib.zip",
+      "compat": "freedos-attrib",
+      "files": {
+        "BIN/": "",
+        "DOC/ATTRIB/": "DOC/"
+      },
+      "cmds": {
+        "attrib": "ATTRIB.COM"
+      }
+    },
+    {
+      "name": "b64",
+      "zip": "b64.zip",
+      "origin": "FreeDOS 1.4 BonusCD packages/util/b64.zip",
+      "compat": "b64",
+      "files": {
+        "UTIL/B64/": ""
+      },
+      "cmds": {
+        "b64": "B64.EXE"
+      }
+    },
+    {
+      "name": "bc",
+      "zip": "gnubc.zip",
+      "origin": "unix/gnubc.zip",
+      "compat": "marathon-gnubc",
+      "files": {
+        "BIN/": ""
+      },
+      "cmds": {
+        "bc": "BC.EXE"
+      }
+    },
+    {
+      "name": "bsum",
+      "zip": "bsum.zip",
+      "origin": "FreeDOS 1.4 BonusCD packages/util/bsum.zip",
+      "compat": "bsum",
+      "files": {
+        "bin/": "",
+        "doc/dwol/": "DOC/"
+      },
+      "cmds": {
+        "bsum": "BSUM.COM"
+      }
+    },
+    {
+      "name": "cal",
+      "zip": "cal.zip",
+      "origin": "unix/cal.zip",
+      "compat": "marathon-cal",
+      "files": {
+        "BIN/": ""
+      },
+      "cmds": {
+        "cal": "CAL.COM"
+      }
+    },
+    {
+      "name": "deltree",
+      "zip": "deltree.zip",
+      "origin": "base/deltree.zip",
+      "compat": "freedos-deltree",
+      "files": {
+        "BIN/": "",
+        "DOC/DELTREE/": "DOC/"
+      },
+      "cmds": {
+        "deltree": "DELTREE.COM"
+      }
+    },
+    {
+      "name": "du",
+      "zip": "du.zip",
+      "origin": "unix/du.zip",
+      "compat": "marathon-du",
+      "files": {
+        "BIN/": ""
+      },
+      "cmds": {
+        "du": "DU.EXE"
+      }
+    },
+    {
+      "name": "fc",
+      "zip": "fc.zip",
+      "origin": "base/fc.zip",
+      "compat": "freedos-fc",
+      "files": {
+        "BIN/": "",
+        "NLS/": "NLS/",
+        "DOC/FC/": "DOC/"
+      },
+      "cmds": {
+        "fc": "FC.EXE"
+      },
+      "env": [
+        "env LANG=EN",
+        "envpath NLSPATH=NLS"
+      ]
+    },
+    {
+      "name": "fdbanner",
+      "zip": "fdbanner.zip",
+      "origin": "FreeDOS 1.4 BonusCD packages/util/fdbanner.zip",
+      "compat": "fdbanner",
+      "files": {
+        "BIN/": ""
+      },
+      "cmds": {
+        "fdbanner": "FDBANNER.COM"
+      }
+    },
+    {
+      "name": "grep",
+      "zip": "grep.zip",
+      "origin": "unix/grep.zip",
+      "compat": "marathon-grep",
+      "files": {
+        "BIN/": ""
+      },
+      "cmds": {
+        "dgrep": "GREP.EXE"
+      }
+    },
+    {
+      "name": "gzip",
+      "zip": "gzip.zip",
+      "origin": "archiver/gzip.zip",
+      "compat": "marathon-gzip",
+      "files": {
+        "BIN/": ""
+      },
+      "skip": [
+        "BIN/GZIP386.EXE"
+      ],
+      "cmds": {
+        "gzip": "GZIP.EXE"
+      }
+    },
+    {
+      "name": "head",
+      "zip": "head.zip",
+      "origin": "unix/head.zip",
+      "compat": "marathon-head",
+      "files": {
+        "BIN/": "",
+        "DOC/HEAD/": "DOC/"
+      },
+      "cmds": {
+        "dhead": "HEAD.COM"
+      }
+    },
+    {
+      "name": "mem",
+      "zip": "mem.zip",
+      "origin": "base/mem.zip",
+      "compat": "freedos-mem",
+      "files": {
+        "BIN/": "",
+        "NLS/": "NLS/",
+        "DOC/MEM/": "DOC/"
+      },
+      "cmds": {
+        "mem": "MEM.EXE"
+      },
+      "env": [
+        "env LANG=EN",
+        "envpath NLSPATH=NLS"
+      ]
+    },
+    {
+      "name": "more",
+      "zip": "more.zip",
+      "origin": "base/more.zip",
+      "compat": "freedos-more",
+      "files": {
+        "BIN/": "",
+        "NLS/": "NLS/",
+        "DOC/MORE/": "DOC/"
+      },
+      "cmds": {
+        "more": "MORE.EXE"
+      },
+      "env": [
+        "env LANG=EN",
+        "envpath NLSPATH=NLS"
+      ]
+    },
+    {
+      "name": "printf",
+      "zip": "dosutil.zip",
+      "origin": "util/dosutil.zip",
+      "compat": "marathon-dosutil",
+      "files": {
+        "BIN/PRINTF.COM": "PRINTF.COM"
+      },
+      "cmds": {
+        "printf": "PRINTF.COM"
+      },
+      "title": "printf (from DOSUTIL)",
+      "summary": "Formatted printing for batch files, from the DOSUTIL collection"
+    },
+    {
+      "name": "rcal",
+      "zip": "rcal.zip",
+      "origin": "FreeDOS 1.4 BonusCD packages/util/rcal.zip",
+      "compat": "marathon-rcal",
+      "files": {
+        "UTIL/RCAL/": ""
+      },
+      "cmds": {
+        "rcal": "RCAL.COM"
+      }
+    },
+    {
+      "name": "search",
+      "zip": "search.zip",
+      "origin": "FreeDOS 1.4 BonusCD packages/util/search.zip",
+      "compat": "search",
+      "files": {
+        "BIN/": "",
+        "DOC/SEARCH/": "DOC/"
+      },
+      "cmds": {
+        "search": "SEARCH.EXE"
+      }
+    },
+    {
+      "name": "sleep",
+      "zip": "sleep.zip",
+      "origin": "unix/sleep.zip",
+      "compat": "marathon-sleep",
+      "files": {
+        "BIN/": "",
+        "DOC/SLEEP/": "DOC/"
+      },
+      "cmds": {
+        "dsleep": "SLEEP.EXE"
+      }
+    },
+    {
+      "name": "tee",
+      "zip": "tee.zip",
+      "origin": "unix/tee.zip",
+      "compat": "marathon-tee",
+      "files": {
+        "BIN/": "",
+        "NLS/": "NLS/"
+      },
+      "cmds": {
+        "dtee": "TEE.EXE"
+      },
+      "env": [
+        "env LANG=EN",
+        "envpath NLSPATH=NLS"
+      ]
+    },
+    {
+      "name": "touch",
+      "zip": "touch.zip",
+      "origin": "unix/touch.zip",
+      "compat": "marathon-touch",
+      "files": {
+        "BIN/": "",
+        "DOC/TOUCH/": "DOC/"
+      },
+      "cmds": {
+        "touch": "TOUCH.COM"
+      }
+    },
+    {
+      "name": "utf8tocp",
+      "zip": "utf8tocp.zip",
+      "origin": "FreeDOS 1.4 BonusCD packages/util/utf8tocp.zip",
+      "compat": "utf8tocp",
+      "files": {
+        "UTIL/utf8tocp/": ""
+      },
+      "cmds": {
+        "utf8tocp": "UTF8TOCP.COM"
+      }
+    },
+    {
+      "name": "xdel",
+      "zip": "xdel.zip",
+      "origin": "FreeDOS 1.4 BonusCD packages/util/xdel.zip",
+      "compat": "marathon-xdel",
+      "files": {
+        "BIN/": "",
+        "NLS/": "NLS/",
+        "DOC/XDEL/": "DOC/"
+      },
+      "cmds": {
+        "xdel": "XDEL.COM"
+      },
+      "env": [
+        "env LANG=EN",
+        "envpath NLSPATH=NLS"
+      ]
+    },
+    {
+      "name": "xgrep",
+      "zip": "xgrep.zip",
+      "origin": "unix/xgrep.zip",
+      "compat": "marathon-xgrep",
+      "files": {
+        "BIN/": ""
+      },
+      "cmds": {
+        "xgrep": "XGREP.COM"
+      }
+    },
+    {
+      "name": "zoo",
+      "zip": "zoo.zip",
+      "origin": "archiver/zoo.zip",
+      "compat": "marathon-zoo",
+      "files": {
+        "BIN/": ""
+      },
+      "skip": [
+        "BIN/FIZ.EXE"
+      ],
+      "cmds": {
+        "zoo": "ZOO.EXE"
+      }
+    },
+    {
+      "name": "find",
+      "zip": "find.zip",
+      "origin": "base/find.zip",
+      "compat": "freedos-find",
+      "files": {
+        "BIN/": "",
+        "NLS/": "NLS/",
+        "DOC/FIND/": "DOC/"
+      },
+      "cmds": {
+        "find": "FIND.COM"
+      },
+      "env": [
+        "env LANG=EN",
+        "envpath NLSPATH=NLS"
+      ],
+      "title": "FreeDOS FIND",
+      "summary": "Search for text in files (FIND 3.0b).",
+      "minos": "0.29.1"
+    },
+    {
+      "name": "unzip",
+      "zip": "infozip/unz600x3.exe",
+      "source": "infozip/unzip60.tar.gz",
+      "origin": "https://web.archive.org/web/2019/ftp://ftp.info-zip.org/pub/infozip/msdos/unz600x3.exe",
+      "source_origin": "https://web.archive.org/web/2019/ftp://ftp.info-zip.org/pub/infozip/src/unzip60.tgz",
+      "compat": "info-zip-unzip",
+      "version": "6.00",
+      "license": "Info-ZIP License (BSD-like)",
+      "title": "Info-ZIP UnZip",
+      "summary": "List, test and extract .zip archives (Info-ZIP UnZip 6.00, 16-bit DOS build), with funzip for a zip's first member on standard output.",
+      "files": {
+        "unzip.exe": "UNZIP.EXE",
+        "funzip.exe": "FUNZIP.EXE",
+        "LICENSE": "LICENSE",
+        "README": "README",
+        "README.DOS": "README.DOS",
+        "unzip.txt": "UNZIP.TXT",
+        "funzip.txt": "FUNZIP.TXT",
+        "zipinfo.txt": "ZIPINFO.TXT"
+      },
+      "cmds": {
+        "unzip": "UNZIP.EXE",
+        "funzip": "FUNZIP.EXE"
+      },
+      "env": [
+        "env TZ=UTC0"
+      ]
+    },
+    {
+      "name": "manidos",
+      "kind": "native",
+      "title": "ManiDOS: ManiOS's DOS runtime",
+      "summary": "dos, the ManiDOS command interpreter, and dosrun, which runs DOS programs. Every DOS package needs it; systems with ManiDOS built in have it already.",
+      "license": "BSD-2-Clause",
+      "files": {
+        "bin/dos": "build/bootfs/bin/dos",
+        "bin/dosrun": "build/bootfs/bin/dosrun"
+      }
+    },
+    {
+      "name": "manide",
+      "version": "1.0.2",
+      "kind": "native",
+      "title": "ManiDE: the ManiOS desktop",
+      "summary": "The tiling desktop (manide) and its programs: terminal, files, calculator, clock, paint, viewer and more. Systems with ManiDE built in have it already.",
+      "license": "BSD-2-Clause",
+      "files": {
+        "bin/manide": "build/bootfs/bin/manide",
+        "bin/desktop": "build/bootfs/bin/desktop",
+        "share/manide/session": "userland/etc/manide",
+        "share/manide/wall.mwp": "desktop/manide/wallpaper.mwp",
+        "share/manide/hill": "desktop/manide/hill.mwp",
+        "share/manide/startup.wav": "desktop/manide/startup.wav",
+        "share/manide/shutdown.wav": "desktop/manide/shutdown.wav",
+        "share/manide/notify.wav": "desktop/manide/notify.wav",
+        "share/manide/error.wav": "desktop/manide/error.wav",
+        "bin/about": "build/bootfs/bin/about",
+        "bin/calc": "build/bootfs/bin/calc",
+        "bin/clock": "build/bootfs/bin/clock",
+        "bin/files": "build/bootfs/bin/files",
+        "bin/greet": "build/bootfs/bin/greet",
+        "bin/paint": "build/bootfs/bin/paint",
+        "bin/term": "build/bootfs/bin/term",
+        "bin/view": "build/bootfs/bin/view",
+        "bin/welcome": "build/bootfs/bin/welcome",
+        "bin/widgets": "build/bootfs/bin/widgets"
+      }
+    },
+    {
+      "name": "browser",
+      "kind": "native",
+      "title": "BabraiBrowser: ManiOS graphical HTML5 web browser",
+      "summary": "Multi-tab graphical web browser for ManiDE with TLS 1.3 HTTPS, HTML5/CSS/JS DOM rendering, PNG/JPEG/WebP/GIF/BMP/SVG images, YouTube playback, and private .babrai/.maneki DoH.",
+      "license": "BSD-2-Clause",
+      "minos": "0.32.0",
+      "requires": [
+        "manide"
+      ],
+      "status": "Tested on ManiOS 0.32.0 in QEMU: Wikipedia, DuckDuckGo, Hacker News, YouTube watch playback, BBC News, GitHub, and .babrai HTTPS",
+      "files": {
+        "bin/browser": "build/bootfs/bin/browser"
+      }
+    },
+    {
+      "name": "netsurf",
+      "kind": "native",
+      "title": "NetSurf 3.11: full HTML5 + CSS 2.1/3 graphical browser",
+      "summary": "Native i386 soft-float port of NetSurf 3.11 (libhubbub, libcss, libdom) for ManiDE over TLS 1.3 HTTPS, with CSS var()/gradient support, Noto Sans AA fonts, and PNG/JPEG/WebP/GIF/BMP/SVG images.",
+      "license": "GPL-2.0-only",
+      "minos": "0.32.0",
+      "requires": [
+        "manide"
+      ],
+      "status": "Tested on ManiOS 0.32.0 in QEMU: Wikipedia, Hacker News, DuckDuckGo, Lobste.rs, CNN Lite, GitHub, and .babrai HTTPS (zero x87 FPU instructions)",
+      "files": {
+        "bin/netsurf": "build/bootfs/bin/netsurf",
+        "share/netsurf/default.css": "build/bootfs/share/netsurf/default.css",
+        "share/netsurf/quirks.css": "build/bootfs/share/netsurf/quirks.css",
+        "share/netsurf/internal.css": "build/bootfs/share/netsurf/internal.css",
+        "share/netsurf/adblock.css": "build/bootfs/share/netsurf/adblock.css",
+        "share/netsurf/user.css": "build/bootfs/share/netsurf/user.css",
+        "share/netsurf/Messages": "build/bootfs/share/netsurf/Messages"
+      }
+    },
+    {
+      "name": "comp",
+      "zip": "comp.zip",
+      "origin": "base/comp.zip",
+      "compat": "freedos-comp",
+      "files": {
+        "BIN/": "",
+        "DOC/COMP/": "DOC/"
+      },
+      "cmds": {
+        "comp": "COMP.COM"
+      }
+    },
+    {
+      "name": "jwasm",
+      "zip": "jwasm.zip",
+      "origin": "devel/jwasm.zip",
+      "compat": "freedos-jwasm",
+      "files": {
+        "DEVEL/JWASM/JWasmr.exe": "JWASMR.EXE",
+        "DEVEL/JWASM/License.txt": "LICENSE.TXT",
+        "DEVEL/JWASM/Readme.txt": "README.TXT",
+        "DEVEL/JWASM/History.txt": "HISTORY.TXT"
+      },
+      "cmds": {
+        "jwasm": "JWASMR.EXE"
+      }
+    },
+    {
+      "name": "wasm",
+      "zip": "wasm.zip",
+      "origin": "devel/wasm.zip",
+      "compat": "freedos-wasm",
+      "files": {
+        "DEVEL/wasm/WASM.COM": "WASM.COM",
+        "DEVEL/wasm/WASM.TXT": "WASM.TXT",
+        "DEVEL/wasm/LICENSE.TXT": "LICENSE.TXT",
+        "DEVEL/wasm/README.TXT": "README.TXT",
+        "DEVEL/wasm/LIBRARY/": "LIBRARY/"
+      },
+      "cmds": {
+        "wasm": "WASM.COM"
+      }
+    },
+    {
+      "name": "tinyasm",
+      "zip": "tinyasm.zip",
+      "origin": "devel/tinyasm.zip",
+      "compat": "freedos-tinyasm",
+      "files": {
+        "DEVEL/TINYASM/TINYASM.EXE": "TINYASM.EXE",
+        "DEVEL/TINYASM/LICENSE": "LICENSE",
+        "DEVEL/TINYASM/README": "README"
+      },
+      "cmds": {
+        "tinyasm": "TINYASM.EXE"
+      }
+    },
+    {
+      "name": "exe2bin",
+      "zip": "exe2bin.zip",
+      "origin": "base/exe2bin.zip",
+      "compat": "freedos-exe2bin",
+      "files": {
+        "BIN/": "",
+        "DOC/EXE2BIN/": "DOC/"
+      },
+      "cmds": {
+        "exe2bin": "EXE2BIN.COM"
+      }
+    },
+    {
+      "name": "dsort",
+      "zip": "sort.zip",
+      "origin": "base/sort.zip",
+      "compat": "freedos-sort",
+      "files": {
+        "BIN/": "",
+        "NLS/": "NLS/",
+        "DOC/SORT/": "DOC/"
+      },
+      "cmds": {
+        "dsort": "SORT.EXE"
+      },
+      "env": [
+        "env LANG=EN",
+        "envpath NLSPATH=NLS"
+      ]
+    },
+    {
+      "name": "dtree",
+      "zip": "tree.zip",
+      "origin": "base/tree.zip",
+      "compat": "freedos-tree",
+      "files": {
+        "BIN/": "",
+        "NLS/": "NLS/",
+        "DOC/TREE/": "DOC/"
+      },
+      "cmds": {
+        "dtree": "TREE.COM"
+      },
+      "env": [
+        "env LANG=EN",
+        "envpath NLSPATH=NLS"
+      ]
+    },
+    {
+      "name": "xcopy",
+      "zip": "xcopy.zip",
+      "origin": "base/xcopy.zip",
+      "compat": "freedos-xcopy",
+      "files": {
+        "BIN/": "",
+        "NLS/": "NLS/",
+        "DOC/XCOPY/": "DOC/"
+      },
+      "cmds": {
+        "xcopy": "XCOPY.EXE"
+      },
+      "env": [
+        "env LANG=EN",
+        "envpath NLSPATH=NLS"
+      ]
+    },
+    {
+      "name": "choice",
+      "zip": "choice.zip",
+      "origin": "base/choice.zip",
+      "compat": "freedos-choice",
+      "files": {
+        "BIN/CHOICE.EXE": "CHOICE.EXE",
+        "NLS/": "NLS/",
+        "DOC/CHOICE/": "DOC/"
+      },
+      "cmds": {
+        "choice": "CHOICE.EXE"
+      },
+      "env": [
+        "env LANG=EN",
+        "envpath NLSPATH=NLS"
+      ]
+    },
+    {
+      "name": "pg",
+      "zip": "pg.zip",
+      "origin": "util/pg.zip",
+      "compat": "freedos-pg",
+      "files": {
+        "BIN/": "",
+        "DOC/PG/": "DOC/"
+      },
+      "cmds": {
+        "pg": "PG.EXE"
+      }
+    },
+    {
+      "name": "replace",
+      "zip": "replace.zip",
+      "origin": "base/replace.zip",
+      "compat": "freedos-replace",
+      "files": {
+        "BIN/": "",
+        "DOC/REPLACE/": "DOC/"
+      },
+      "cmds": {
+        "replace": "REPLACE.EXE"
+      }
+    },
+    {
+      "name": "frotz",
+      "zip": "frotz.zip",
+      "origin": "emulator/frotz.zip",
+      "compat": "freedos-frotz",
+      "files": {
+        "GAMES/FROTZ/": ""
+      },
+      "cmds": {
+        "frotz": "FROTZ.EXE"
+      }
+    },
+    {
+      "name": "tde",
+      "zip": "tde.zip",
+      "origin": "edit/tde.zip",
+      "compat": "freedos-tde",
+      "files": {
+        "BIN/TDER.EXE": "TDER.EXE",
+        "BIN/CONFIG/": "CONFIG/",
+        "DOC/TDE/": "DOC/"
+      },
+      "cmds": {
+        "tde": "TDER.EXE"
+      }
+    },
+    {
+      "name": "dedit",
+      "zip": "edit.zip",
+      "origin": "base/edit.zip",
+      "compat": "freedos-edit",
+      "files": {
+        "BIN/": "",
+        "DOC/EDIT/": "DOC/"
+      },
+      "cmds": {
+        "dedit": "EDIT.EXE"
+      }
+    },
+    {
+      "name": "gnuchess",
+      "zip": "gnuchess.zip",
+      "origin": "games/gnuchess.zip",
+      "compat": "freedos-gnuchess",
+      "files": {
+        "GAMES/GNUCHESS/GNUCHESR.EXE": "GNUCHESR.EXE",
+        "GAMES/GNUCHESS/MISC/": "MISC/",
+        "GAMES/GNUCHESS/README": "README",
+        "GAMES/GNUCHESS/CHESS.LST": "CHESS.LST"
+      },
+      "cmds": {
+        "gnuchess": "GNUCHESR.EXE"
+      },
+      "home": true,
+      "minos": "1.0.2",
+      "summary": "GNU Chess 4.0: chess against the computer. Moves are typed as e2e4; it first asks for a time control such as 40 5 (40 moves in 5 minutes)."
+    },
+    {
+      "name": "eliza",
+      "zip": "eliza.zip",
+      "origin": "games/eliza.zip",
+      "compat": "freedos-eliza",
+      "files": {
+        "GAMES/ELIZA/": ""
+      },
+      "cmds": {
+        "eliza": "ELIZA.EXE"
+      },
+      "home": true,
+      "minos": "1.0.2"
+    }
+  ],
+  "groups": {
+    "de": [
+      "manide"
+    ],
+    "browsers": [
+      "browser",
+      "netsurf"
+    ],
+    "dos-tools": [
+      "arj",
+      "attrib",
+      "deltree",
+      "du",
+      "fc",
+      "find",
+      "grep",
+      "gzip",
+      "head",
+      "more",
+      "tee",
+      "touch",
+      "unzip",
+      "xdel",
+      "zoo",
+      "comp",
+      "choice",
+      "pg",
+      "replace",
+      "xcopy",
+      "dsort",
+      "dtree",
+      "dedit",
+      "tde"
+    ],
+    "dos-dev": [
+      "jwasm",
+      "wasm",
+      "tinyasm",
+      "exe2bin"
+    ],
+    "dos-games": [
+      "frotz",
+      "gnuchess",
+      "eliza"
+    ]
+  }
+}

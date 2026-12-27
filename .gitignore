@@ -1,0 +1,24 @@
+# Build output
+/build/
+*.o
+*.elf
+*.bin
+*.img
+*.iso
+# ... but not OpenBSD's usr.bin/ directory (third_party/openbsd).
+!usr.bin/
+
+# Cross-toolchain (built by tools/toolchain scripts, not vendored)
+/tools/toolchain/i686-elf/
+/tools/toolchain/*.tar.gz
+/tools/toolchain/*.tar.bz2
+/tools/toolchain/build/
+
+# Editor / OS cruft
+.vscode/
+.idea/
+.abacusai/
+*.swp
+.DS_Store
+__pycache__/
+/dist/

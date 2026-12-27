@@ -1,0 +1,226 @@
+{
+ "date": "2026-12-17",
+ "manios": "1.0.1",
+ "kernel_sha256": "0ef6a301b71951f9b44e6e6ceb3b0350e06ba829e2456b1a46f6ba5a0cc85993",
+ "environment": "QEMU i386, CPU 486, 64 MiB RAM, fresh FAT16 image per case",
+ "cases": [
+  {
+   "id": "comp",
+   "kernel_sha256": "0ef6a301b71951f9b44e6e6ceb3b0350e06ba829e2456b1a46f6ba5a0cc85993",
+   "result": "PASS",
+   "commands": [
+    "dosrun C:/COMP.COM A.TXT B.TXT",
+    "dosrun C:/COMP.COM A.TXT C.TXT"
+   ],
+   "inputs_sha256": {
+    "COMP.COM": "a667e37c0a0b9da51c66ee7b9aa958e190b4fc83f08fd2b9ca0d9a228615f5b4"
+   },
+   "notes": [
+    "dosrun C:/COMP.COM A.TXT B.TXT -> Files compare OK. |  | manios% | dosrun C:/COMP.CO | manios%",
+    "dosrun C:/COMP.COM A.TXT C.TXT ->  |  | Byte    File 1  File 2 |  | 0009    65 'e'  58 'X'"
+   ],
+   "seconds": 7.3
+  },
+  {
+   "id": "jwasm",
+   "kernel_sha256": "0ef6a301b71951f9b44e6e6ceb3b0350e06ba829e2456b1a46f6ba5a0cc85993",
+   "result": "PASS",
+   "commands": [
+    "dosrun C:/JWASMR.EXE -mz HELLO.ASM",
+    "dosrun C:/HELLO.EXE"
+   ],
+   "inputs_sha256": {
+    "JWASMR.EXE": "f1f64ebbfd3ec78ddd32033bbf5495c10ee71fcf8b27e18c8256de12eac9e301"
+   },
+   "notes": [
+    "dosrun C:/JWASMR.EXE -mz HELLO.ASM -> JWasm v2.18, Jun 10 2024, Masm-compatible assembler. |  | Portions Copyright (c) 1992-2002 Sybase, Inc. All Rights Reserved. |  | Source code is available under the Sybase Open Watcom Public License.",
+    "dosrun C:/HELLO.EXE -> Hello from JWasm on ManiOS |  | manios% | dosrun C:/HELLO.EXE | Hello from JWasm on ManiOS"
+   ],
+   "seconds": 8.4
+  },
+  {
+   "id": "wasm",
+   "kernel_sha256": "0ef6a301b71951f9b44e6e6ceb3b0350e06ba829e2456b1a46f6ba5a0cc85993",
+   "result": "PASS",
+   "commands": [
+    "dosrun C:/WASM.COM HELLO",
+    "dosrun C:/HELLO.COM"
+   ],
+   "inputs_sha256": {
+    "WASM.COM": "5eab23c66598452de3503d2b1b19e333ffc0963218b5e2e1996915cb98c522f1"
+   },
+   "notes": [
+    "dosrun C:/WASM.COM HELLO ->  |  | Wolfware Assembler, Version 2.23 |  | Copyright (c) 1985-1991 Eric Tauck",
+    "dosrun C:/HELLO.COM -> Hello from WASM on ManiOS |  | manios% | dosrun C:/HELLO.COM | Hello from WASM on ManiOS"
+   ],
+   "seconds": 7.4
+  },
+  {
+   "id": "tinyasm",
+   "kernel_sha256": "0ef6a301b71951f9b44e6e6ceb3b0350e06ba829e2456b1a46f6ba5a0cc85993",
+   "result": "PASS",
+   "commands": [
+    "dosrun C:/TINYASM.EXE -f bin HELLO.ASM -o HELLO.COM",
+    "dosrun C:/HELLO.COM"
+   ],
+   "inputs_sha256": {
+    "TINYASM.EXE": "313b94b0260ef094eb9de7a5b508070ccf301b289f577df8e1eea1024f54bb60"
+   },
+   "notes": [
+    "dosrun C:/TINYASM.EXE -f bin HELLO.ASM -o HELLO.COM -> manios% | manios% |  |  | ",
+    "dosrun C:/HELLO.COM -> Hello from TinyASM on ManiOS |  | manios% | dosrun C:/HELLO.COM | Hello from TinyASM on ManiOS"
+   ],
+   "seconds": 7.5
+  },
+  {
+   "id": "exe2bin",
+   "kernel_sha256": "0ef6a301b71951f9b44e6e6ceb3b0350e06ba829e2456b1a46f6ba5a0cc85993",
+   "result": "PASS",
+   "commands": [
+    "dosrun C:/EXE2BIN.COM HELLO.EXE HELLO.COM",
+    "dosrun C:/HELLO.COM"
+   ],
+   "inputs_sha256": {
+    "EXE2BIN.COM": "13c2b35af4cb9898c79aa242f11719f9c356c5f88369b1118bab7382d77fcf63",
+    "HELLO.EXE": "996117cff21398091446da7eb299065bdd03f43ee742e5de2737703527ce74dd"
+   },
+   "notes": [
+    "dosrun C:/EXE2BIN.COM HELLO.EXE HELLO.COM -> Open Watcom EXE to Binary Converter Version 1.5 |  | Source code is available under the Sybase Open Watcom Public License. |  | manios%",
+    "dosrun C:/HELLO.COM -> Hello from EXE2BIN on ManiOS |  | manios% | dosrun C:/HELLO.COM | Hello from EXE2BIN on ManiOS"
+   ],
+   "seconds": 7.4
+  },
+  {
+   "id": "sort",
+   "kernel_sha256": "0ef6a301b71951f9b44e6e6ceb3b0350e06ba829e2456b1a46f6ba5a0cc85993",
+   "result": "PASS",
+   "commands": [
+    "dosrun C:/SORT.EXE IN.TXT",
+    "dosrun C:/SORT.EXE /R < /n/ata0p1/IN.TXT",
+    "dosrun C:/SORT.EXE /A IN.TXT > /n/ata0p1/OUT.TXT"
+   ],
+   "inputs_sha256": {
+    "SORT.EXE": "48f016b0147f49459aec90a51d45a8579cfc67b51442e4b6b407a7d2916eaee2"
+   },
+   "notes": [
+    "dosrun C:/SORT.EXE IN.TXT -> Error reading NLS collate table |  | apple |  | mango",
+    "dosrun C:/SORT.EXE /R < /n/ata0p1/IN.TXT -> Error reading NLS collate table |  | zebra |  | pear",
+    "dosrun C:/SORT.EXE /A IN.TXT > /n/ata0p1/OUT.TXT -> manios% | dosrun C:/SORT.EXE /A IN.TXT > /n/ata0p1/OUT.TXT | manios% |  | "
+   ],
+   "seconds": 8.3
+  },
+  {
+   "id": "tree",
+   "kernel_sha256": "0ef6a301b71951f9b44e6e6ceb3b0350e06ba829e2456b1a46f6ba5a0cc85993",
+   "result": "PASS",
+   "commands": [
+    "dosrun C:/TREE.COM 'C:\\TOP' /F"
+   ],
+   "inputs_sha256": {
+    "TREE.COM": "3a17e18e986c4ebc3980b2f446856db2322863b440feb9b12e8975c088defb53"
+   },
+   "notes": [
+    "dosrun C:/TREE.COM 'C:\\TOP' /F -> Directory PATH listing |  | C:\\TOP |  | \u2502  X1.TXT"
+   ],
+   "seconds": 7.1
+  },
+  {
+   "id": "xcopy",
+   "kernel_sha256": "0ef6a301b71951f9b44e6e6ceb3b0350e06ba829e2456b1a46f6ba5a0cc85993",
+   "result": "PASS",
+   "commands": [
+    "dosrun C:/XCOPY.EXE SRC DST /S /I"
+   ],
+   "inputs_sha256": {
+    "XCOPY.EXE": "d77ea853a49f4944c2d50f1822a185380aa6ade28a823f3b53265ad39051d7c3"
+   },
+   "notes": [
+    "dosrun C:/XCOPY.EXE SRC DST /S /I -> Copying C:\\SRC\\SUB\\X2.TXT |  | Copying C:\\SRC\\X1.TXT |  | 2 file(s) copied"
+   ],
+   "seconds": 7.3
+  },
+  {
+   "id": "choice",
+   "kernel_sha256": "0ef6a301b71951f9b44e6e6ceb3b0350e06ba829e2456b1a46f6ba5a0cc85993",
+   "result": "PASS",
+   "commands": [
+    "dosrun C:/CHOICE.EXE /C:YN Continue",
+    "dosrun C:/CHOICE.EXE /C:ABC Pick"
+   ],
+   "inputs_sha256": {
+    "CHOICE.EXE": "3e2c9e22523c7bf2637c8cfb49977e627ad8704d6cffaecadf31a1e234c1e37d"
+   },
+   "notes": [],
+   "seconds": 17.4
+  },
+  {
+   "id": "pg",
+   "kernel_sha256": "0ef6a301b71951f9b44e6e6ceb3b0350e06ba829e2456b1a46f6ba5a0cc85993",
+   "result": "PASS",
+   "commands": [
+    "dosrun C:/PG.EXE LONG.TXT"
+   ],
+   "inputs_sha256": {
+    "PG.EXE": "849cae8ddd82382525df72b8eaefa7db7c2f9cfabb5ac9d95ee0c78f22eac2f5"
+   },
+   "notes": [],
+   "seconds": 14.3
+  },
+  {
+   "id": "replace",
+   "kernel_sha256": "0ef6a301b71951f9b44e6e6ceb3b0350e06ba829e2456b1a46f6ba5a0cc85993",
+   "result": "PASS",
+   "commands": [
+    "dosrun C:/REPLACE.EXE 'C:\\SRC\\*.TXT' 'C:\\DST'",
+    "dosrun C:/REPLACE.EXE 'C:\\SRC\\*.TXT' 'C:\\DST' /A"
+   ],
+   "inputs_sha256": {
+    "REPLACE.EXE": "d62591b9ec70340085faee9c78a66f76699e34de83c6e783b280e5ed80086434"
+   },
+   "notes": [
+    "dosrun C:/REPLACE.EXE 'C:\\SRC\\*.TXT' 'C:\\DST' -> Replacing C:\\DST\\R1.TXT |  | 1 file(s) replaced |  | manios%",
+    "dosrun C:/REPLACE.EXE 'C:\\SRC\\*.TXT' 'C:\\DST' /A -> Adding C:\\DST\\R2.TXT |  | 1 file(s) added |  | manios%"
+   ],
+   "seconds": 7.4
+  },
+  {
+   "id": "frotz",
+   "kernel_sha256": "0ef6a301b71951f9b44e6e6ceb3b0350e06ba829e2456b1a46f6ba5a0cc85993",
+   "result": "PASS",
+   "commands": [
+    "dosrun C:/FROTZ.EXE ZORK1.Z3"
+   ],
+   "inputs_sha256": {
+    "FROTZ.EXE": "9cba3b68ca30a0d9fc170b2373df21228bca6aa6820d8a77816eb8128ec62a27"
+   },
+   "notes": [],
+   "seconds": 31.0
+  },
+  {
+   "id": "edit",
+   "kernel_sha256": "0ef6a301b71951f9b44e6e6ceb3b0350e06ba829e2456b1a46f6ba5a0cc85993",
+   "result": "PASS",
+   "commands": [
+    "dosrun C:/EDIT.EXE NOTE.TXT"
+   ],
+   "inputs_sha256": {
+    "EDIT.EXE": "dc38028ff686f46bc2076c235ce31bc95cba4051f8fc4fa4f4fe3ccfe2e26ae5"
+   },
+   "notes": [],
+   "seconds": 23.4
+  },
+  {
+   "id": "tde",
+   "kernel_sha256": "0ef6a301b71951f9b44e6e6ceb3b0350e06ba829e2456b1a46f6ba5a0cc85993",
+   "result": "PASS",
+   "commands": [
+    "dosrun C:/TDER.EXE NOTE.TXT"
+   ],
+   "inputs_sha256": {
+    "TDER.EXE": "9744fe2c8769a578fdfb5470b483e4731064aae90068fc75f7bdb34e0324e1a9"
+   },
+   "notes": [],
+   "seconds": 15.7
+  }
+ ]
+}
