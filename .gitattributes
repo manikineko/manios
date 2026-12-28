@@ -1,0 +1,12 @@
+# Keep Unix line endings for shell scripts, Makefile, and source files
+# so WSL/Linux builds never fail with `$'bash\r': No such file or directory`.
+*.sh text eol=lf
+Makefile text eol=lf
+*.mk text eol=lf
+*.py text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.S text eol=lf
+
+# Keep Windows line endings for batch scripts.
+*.bat text eol=crlf

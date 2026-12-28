@@ -1,0 +1,17 @@
+{
+  "name": "manios",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ManiOS build, test, and QEMU launcher scripts",
+  "scripts": {
+    "setup": "tools\\setup-windows.bat",
+    "build": "make all",
+    "build:iso": "make iso",
+    "qemu": "tools\\qemu-run.bat",
+    "qemu:iso": "qemu-system-i386 -cdrom build/manios.iso -m 256 -boot d -serial stdio -netdev user,id=n0 -device ne2k_isa,netdev=n0,iobase=0x300,irq=9",
+    "qemu:iso:bat": "cmd /c \"if not exist build\\manios.iso (echo error: build\\manios.iso not found & exit /b 1) && qemu-system-i386 -cdrom build\\manios.iso -m 256 -boot d -serial stdio\"",
+    "test:boot": "tests\\boot_smoke_test.bat",
+    "toolchain:build": "tools\\toolchain\\build-i686-elf-toolchain.bat",
+    "menu:help": "node -e \"console.log('\\nManiOS npm commands (Windows scripts):\\n=====================================\\n  npm run setup            Check installed tools and auto-install missing ones\\n  npm run build            Build kernel, ISO, and all targets (make all)\\n  npm run build:iso        Build only build/manios.iso (make iso)\\n  npm run qemu             Boot kernel ELF in QEMU (tools/qemu-run.bat)\\n  npm run qemu:iso         Launch build/manios.iso in QEMU (with NE2000 network)\\n  npm run qemu:iso:bat     Launch build/manios.iso via cmd.exe (checks file exists)\\n  npm run test:boot        Run headless QEMU boot smoke tests (tests/boot_smoke_test.bat)\\n  npm run toolchain:build  Build i686-elf cross-compiler (tools/toolchain/build-i686-elf-toolchain.bat)\\n  npm run menu:help        Show this help menu\\n')\""
+  }
+}

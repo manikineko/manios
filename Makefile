@@ -27,7 +27,13 @@ LDFLAGS := -ffreestanding -O2 -nostdlib -T zkt/arch/i386/linker.ld
 
 BUILD := build
 KERNEL := $(BUILD)/manios-zkt.elf
+ifeq ($(OS),Windows_NT)
+VERSION := $(strip $(shell type VERSION))
+MKDIR = cmd /c "if not exist \"$(subst /,\,$(1))\" mkdir \"$(subst /,\,$(1))\""
+else
 VERSION := $(shell cat VERSION)
+MKDIR = mkdir -p $(1)
+endif
 CFLAGS += -DMANIOS_VERSION='"$(VERSION)"'
 
 # The ManiOS boot loader (M14, ADR-0006): boot sectors for disks (mbr)
@@ -170,17 +176,21 @@ CD_REPO ?=
 all: $(KERNEL) $(ISO) $(TEST_DISK_ONLY) $(PKGHOME)
 
 toolchain:
+ifeq ($(OS),Windows_NT)
+	tools\toolchain\build-i686-elf-toolchain.bat
+else
 	tools/toolchain/build-i686-elf-toolchain.sh
+endif
 
 # Stops GCC from turning memset/memcpy's own loops into calls to themselves.
 $(BUILD)/zkt/kernel/kstring.o: CFLAGS += -fno-tree-loop-distribute-patterns
 
 $(BUILD)/%.o: %.c
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD)/%.o: %.S
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	$(CC) $(ASFLAGS) -c $< -o $@
 
 $(BUILD)/libc/string.o: USER_CFLAGS += -fno-tree-loop-distribute-patterns
@@ -191,15 +201,15 @@ $(BUILD)/zkt/kernel/main.o $(BUILD)/zkt/kernel/sysstat.o $(BUILD)/desktop/apps/a
     $(BUILD)/userland/bin/pkg.o: VERSION
 
 $(BUILD)/libc/%.o: libc/%.c
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	$(CC) $(USER_CFLAGS) -c $< -o $@
 
 $(BUILD)/libc/%.o: libc/%.S
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	$(CC) $(USER_CFLAGS) -c $< -o $@
 
 $(BUILD)/$(OBSD)/%.o: $(OBSD)/%.c
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	$(CC) $(OBSD_CFLAGS) -c $< -o $@
 
 # An OpenBSD program is linked where a userland/bin/ program would be, so
@@ -219,7 +229,7 @@ $(LIBC): $(LIBC_OBJECTS)
 	$(AR) rcs $@ $^
 
 $(BUILD)/desktop/%.o: desktop/%.c
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	$(CC) $(USER_CFLAGS) -c $< -o $@
 
 $(LIBGFX): $(LIBGFX_OBJECTS)
@@ -244,60 +254,60 @@ $(BUILD)/desktop/apps/%.elf: $(BUILD)/desktop/apps/%.o $(CRT0) $(USER_LIBS) user
 	$(CC) $(USER_LDFLAGS) -o $@ $(CRT0) $< $(USER_LIBS)
 
 $(BUILD)/bootfs/bin/manide: $(BUILD)/desktop/manide/manide.elf
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	$(STRIP) -o $@ $<
 
 
 $(BUILD)/bootfs/share/manide/wallpaper: desktop/manide/wallpaper.mwp
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	cp $< $@
 
 $(BUILD)/bootfs/share/manide/hill: desktop/manide/hill.mwp
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	cp $< $@
 
 $(BUILD)/bootfs/share/manide/startup.wav: desktop/manide/startup.wav
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	cp $< $@
 
 $(BUILD)/bootfs/share/manide/shutdown.wav: desktop/manide/shutdown.wav
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	cp $< $@
 
 $(BUILD)/bootfs/share/manide/notify.wav: desktop/manide/notify.wav
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	cp $< $@
 
 $(BUILD)/bootfs/share/manide/error.wav: desktop/manide/error.wav
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	cp $< $@
 
 $(BUILD)/bootfs/bin/dos: $(BUILD)/userland/dos/dos.elf
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	$(STRIP) -o $@ $<
 
 $(BUILD)/userland/dos/dos.elf: $(DOS_OBJECTS) $(CRT0) $(USER_LIBS) userland/user.ld
 	$(CC) $(USER_LDFLAGS) -o $@ $(CRT0) $(DOS_OBJECTS) $(USER_LIBS)
 
 $(BUILD)/bootfs/bin/dosrun: $(BUILD)/userland/dosrun/dosrun.elf
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	$(STRIP) -o $@ $<
 
 $(BUILD)/userland/dosrun/dosrun.elf: $(DOSRUN_OBJECTS) $(CRT0) $(USER_LIBS) userland/user.ld
 	$(CC) $(USER_LDFLAGS) -o $@ $(CRT0) $(DOSRUN_OBJECTS) $(USER_LIBS)
 
 $(BUILD)/bootfs/autoexec.bat: userland/dos/autoexec.bat
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	cp $< $@
 
 $(DESKTOP_BOOTFS): $(BUILD)/bootfs/bin/%: $(BUILD)/desktop/apps/%.elf
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	$(STRIP) -o $@ $<
 
 include desktop/netsurf/netsurf.mk
 
 $(BUILD)/userland/%.o: userland/%.c
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	$(CC) $(USER_CFLAGS) -c $< -o $@
 
 $(BUILD)/userland/%.elf: $(BUILD)/userland/%.o $(CRT0) $(USER_LIBS) userland/user.ld
@@ -306,7 +316,7 @@ $(BUILD)/userland/%.elf: $(BUILD)/userland/%.o $(CRT0) $(USER_LIBS) userland/use
 # pipeseek again, built for ABI version 1: the kernel must still give it
 # what version 1 promised (zkt_abi.h; utest runs both).
 $(BUILD)/libc/crt0-abi1.o: libc/crt0.S
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	$(CC) $(USER_CFLAGS) -DZKT_NOTE_VERSION=1 -c $< -o $@
 
 $(BUILD)/userland/test/pipeseek1.elf: $(BUILD)/userland/test/pipeseek.o $(BUILD)/libc/crt0-abi1.o \
@@ -314,15 +324,20 @@ $(BUILD)/userland/test/pipeseek1.elf: $(BUILD)/userland/test/pipeseek.o $(BUILD)
 	$(CC) $(USER_LDFLAGS) -o $@ $(BUILD)/libc/crt0-abi1.o $< $(USER_LIBS)
 
 $(BUILD)/bootfs/%: $(BUILD)/userland/%.elf
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	$(STRIP) -o $@ $<
 
 $(BUILD)/bootfs/etc/%: userland/etc/%
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	cp $< $@
 
-$(NOTICES): tools/mknotices.py $(shell find third_party -name '*.[ch]') zkt/drivers/iwi.c
-	@mkdir -p $(dir $@)
+ifeq ($(OS),Windows_NT)
+THIRD_PARTY_SRCS := $(shell python -c "import pathlib; print(' '.join(str(p).replace('\\','/') for p in pathlib.Path('third_party').rglob('*') if p.suffix in ('.c','.h')))")
+else
+THIRD_PARTY_SRCS := $(shell find third_party -name '*.[ch]')
+endif
+$(NOTICES): tools/mknotices.py $(THIRD_PARTY_SRCS) zkt/drivers/iwi.c
+	@$(call MKDIR,$(dir $@))
 	python3 tools/mknotices.py $@
 
 # Sorted names, fixed owner and timestamps: the same inputs give the
@@ -337,15 +352,15 @@ $(BOOTFS_OBJECT): $(BUILD)/bootfs.tar
 	    --rename-section .data=.rodata,alloc,load,readonly,data,contents bootfs.tar bootfs.o
 
 $(KERNEL): $(OBJECTS) $(BOOTFS_OBJECT) zkt/arch/i386/linker.ld
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	$(LD) $(LDFLAGS) -Wl,-Map=$(BUILD)/manios-zkt.map -o $@ $(OBJECTS) $(BOOTFS_OBJECT) -lgcc
 
 $(BUILD)/boot/%.o: boot/%.S boot/bootarea.h
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	$(CC) $(BOOT_CFLAGS) -c $< -o $@
 
 $(BUILD)/boot/%.o: boot/%.c boot/bootarea.h
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	$(CC) $(BOOT_CFLAGS) -c $< -o $@
 
 $(MBR): $(BUILD)/boot/mbr.o boot/sector.ld
@@ -358,7 +373,7 @@ $(CDBOOT): $(BUILD)/boot/cdboot.o boot/sector.ld
 
 # PKGHOME.COM (1.0.2, repo/pkghome/pkghome.S): see PKGHOME above.
 $(BUILD)/repo/pkghome.o: repo/pkghome/pkghome.S
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	$(CC) $(BOOT_CFLAGS) -c $< -o $@
 
 $(PKGHOME): $(BUILD)/repo/pkghome.o repo/pkghome/com.ld
@@ -381,7 +396,7 @@ $(ISO): $(BOOTAREA) $(BASE_BOOTAREA) $(CDBOOT) $(MBR) tools/mkiso.py README.md L
 	    $(if $(CD_REPO),--dir REPO=$(CD_REPO)) -o $@
 
 $(BASE)/bootfs.tar: $(BASE_FILES)
-	@mkdir -p $(BASE)
+	@$(call MKDIR,$(BASE))
 	tar --format=ustar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
 	    -C $(BUILD)/bootfs -cf $@ $(patsubst $(BUILD)/bootfs/%,%,$(BASE_FILES))
 
@@ -402,7 +417,7 @@ iso: $(ISO)
 # Test builds of the boot sector and stage 2 that use CHS disk reads,
 # as on BIOSes without the LBA extensions (tests/install_test.py).
 $(BUILD)/boot/chs/%.o: boot/%.S boot/bootarea.h
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	$(CC) $(BOOT_CFLAGS) -DFORCE_CHS -c $< -o $@
 
 $(BUILD)/boot/chs/mbr.bin: $(BUILD)/boot/chs/mbr.o boot/sector.ld
@@ -421,7 +436,7 @@ $(BUILD)/manios-chs.bin: $(BUILD)/boot/chs/mbr.bin $(BUILD)/boot/chs/stage2.bin 
 # tests/install_test.py boots its CD image.
 BIG := $(BUILD)/big
 $(BIG)/extra/etc/pad:
-	@mkdir -p $(dir $@)
+	@$(call MKDIR,$(dir $@))
 	python3 -c "import random, sys; sys.stdout.buffer.write(random.Random(17).randbytes(5 << 20))" > $@
 
 $(BIG)/bootfs.tar: $(BOOTFS_FILES) $(BIG)/extra/etc/pad
@@ -449,18 +464,26 @@ test-images: $(ISO) $(BUILD)/manios-chs.bin $(BIG)/manios.iso
 
 # What a release publishes (.github/workflows/release.yml).
 release: $(ISO) $(KERNEL)
-	@mkdir -p $(DIST)
+	@$(call MKDIR,$(DIST))
 	cp $(ISO) $(DIST)/manios-$(VERSION).iso
 	cp $(KERNEL) $(DIST)/manios-$(VERSION)-kernel.elf
 	cp $(NOTICES) $(DIST)/NOTICES.txt
 	cd $(DIST) && sha256sum manios-$(VERSION).iso manios-$(VERSION)-kernel.elf NOTICES.txt > SHA256SUMS
 
 run: $(KERNEL)
+ifeq ($(OS),Windows_NT)
+	tools\qemu-run.bat $(KERNEL)
+else
 	tools/qemu-run.sh $(KERNEL)
+endif
 
 test: $(KERNEL) test-images $(TEST_DISK_ONLY) $(PKGHOME)
 	python3 tools/mkfont.py --check
+ifeq ($(OS),Windows_NT)
+	tests\boot_smoke_test.bat $(KERNEL)
+else
 	tests/boot_smoke_test.sh $(KERNEL)
+endif
 	python3 tests/install_test.py $(BUILD)
 	python3 tests/base_system_test.py $(BUILD)
 	python3 tests/installer_test.py $(BUILD)
