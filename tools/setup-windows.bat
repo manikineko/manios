@@ -16,7 +16,16 @@ set "MISSING_PYTHON=0"
 set "MISSING_QEMU=0"
 set "MISSING_BASH=0"
 set "MISSING_GCC=0"
+set "HAS_WSL=0"
 set "ANY_MISSING=0"
+
+where wsl >nul 2>&1
+if errorlevel 1 (
+    echo [MISSING] wsl ^(recommended on Windows^)
+) else (
+    echo [OK]      wsl
+    set "HAS_WSL=1"
+)
 
 where make >nul 2>&1
 if errorlevel 1 (
@@ -116,16 +125,22 @@ if "%MISSING_BASH%"=="1" (
 
 if "%MISSING_GCC%"=="1" (
     echo.
-    where bash >nul 2>&1
-    if errorlevel 1 (
-        echo Note: Restart your terminal so newly installed tools ^(bash/make/qemu/python^) are in PATH,
-        echo then run: npm run toolchain:build
+    if "%HAS_WSL%"=="1" (
+        echo WSL detected! For the cleanest build without Windows toolchain issues, run:
+        echo   wsl make toolchain
+        echo   wsl make all
     ) else (
-        set /p "BUILD_TC=Build the i686-elf cross-compiler now? (takes several minutes) [Y/N]: "
-        if /i "!BUILD_TC!"=="Y" (
-            call "tools\toolchain\build-i686-elf-toolchain.bat"
+        where bash >nul 2>&1
+        if errorlevel 1 (
+            echo Note: Restart your terminal so newly installed tools ^(bash/make/qemu/python^) are in PATH,
+            echo then run: npm run toolchain:build
         ) else (
-            echo You can build it later with: npm run toolchain:build
+            set /p "BUILD_TC=Build the i686-elf cross-compiler now? (takes several minutes) [Y/N]: "
+            if /i "!BUILD_TC!"=="Y" (
+                call "tools\toolchain\build-i686-elf-toolchain.bat"
+            ) else (
+                echo You can build it later with: npm run toolchain:build
+            )
         )
     )
 )
