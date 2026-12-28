@@ -170,7 +170,11 @@ CD_REPO ?=
 all: $(KERNEL) $(ISO) $(TEST_DISK_ONLY) $(PKGHOME)
 
 toolchain:
+ifeq ($(OS),Windows_NT)
+	tools\toolchain\build-i686-elf-toolchain.bat
+else
 	tools/toolchain/build-i686-elf-toolchain.sh
+endif
 
 # Stops GCC from turning memset/memcpy's own loops into calls to themselves.
 $(BUILD)/zkt/kernel/kstring.o: CFLAGS += -fno-tree-loop-distribute-patterns
@@ -456,11 +460,19 @@ release: $(ISO) $(KERNEL)
 	cd $(DIST) && sha256sum manios-$(VERSION).iso manios-$(VERSION)-kernel.elf NOTICES.txt > SHA256SUMS
 
 run: $(KERNEL)
+ifeq ($(OS),Windows_NT)
+	tools\qemu-run.bat $(KERNEL)
+else
 	tools/qemu-run.sh $(KERNEL)
+endif
 
 test: $(KERNEL) test-images $(TEST_DISK_ONLY) $(PKGHOME)
 	python3 tools/mkfont.py --check
+ifeq ($(OS),Windows_NT)
+	tests\boot_smoke_test.bat $(KERNEL)
+else
 	tests/boot_smoke_test.sh $(KERNEL)
+endif
 	python3 tests/install_test.py $(BUILD)
 	python3 tests/base_system_test.py $(BUILD)
 	python3 tests/installer_test.py $(BUILD)
